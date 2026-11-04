@@ -12,6 +12,7 @@ on:
       - feature/sales-preview-delivery-imei-supplier-ux
       - feature/inventory-expenses-waivers-period-reset
       - feature/purchase-imei-camera-scanner
+      - feature/purchase-imei-scanner-integrated
   pull_request:
     branches:
       - main
