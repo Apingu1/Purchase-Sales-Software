@@ -46,9 +46,9 @@ fun ExpenseInvoiceFinderScreen(vm: AppViewModel, nav: NavHostController) {
         target = expenseId
         picker.launch(arrayOf("application/pdf", "image/png", "image/jpeg"))
     }
-    val periodExpenses = expenses.filter {
-        period == null || it.expenseDateEpochDay in period!!.startEpochDay..period!!.endEpochDay
-    }
+    val periodExpenses = period?.let { selected ->
+        expenses.filter { it.expenseDateEpochDay in selected.startEpochDay..selected.endEpochDay }
+    }.orEmpty()
     val group = invoices.groupBy { it.expenseId }
     val eligibleIds = periodExpenses.map { it.id }.toSet()
     val pending = candidates.filter { it.expenseId in eligibleIds &&
@@ -76,6 +76,7 @@ fun ExpenseInvoiceFinderScreen(vm: AppViewModel, nav: NavHostController) {
             ElevatedCard(Modifier.fillMaxWidth().padding(12.dp)) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Expense invoices & receipts", fontWeight = FontWeight.SemiBold)
+                    AccountingPeriodSelector(vm)
                     Text("Pending " + pending.size + " · Approved " + approved.size +
                         " · Missing " + missing.size + " · Waived " + waived.size,
                         style = MaterialTheme.typography.bodySmall)
@@ -87,7 +88,7 @@ fun ExpenseInvoiceFinderScreen(vm: AppViewModel, nav: NavHostController) {
                         Text(if (running) " Searching..." else " Run Invoice Finder")
                     }
                     if (progress.isNotBlank()) Text(progress, style = MaterialTheme.typography.bodySmall)
-                    Text("Email matching uses each expense's reference and exact connected mailbox. All matches require approval.",
+                    Text("Mailbox scans check all accounting periods using each expense's reference and connected mailbox. Only expenses dated within the selected period appear here; matches require approval.",
                         style = MaterialTheme.typography.bodySmall)
                 }
             }
