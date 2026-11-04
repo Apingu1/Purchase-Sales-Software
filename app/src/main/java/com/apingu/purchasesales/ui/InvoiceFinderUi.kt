@@ -46,6 +46,7 @@ fun InvoiceFinderScreen(vm: AppViewModel, nav: NavHostController) {
     val accounts by vm.emailAccounts.collectAsStateWithLifecycle()
     val running by vm.finderRunning.collectAsStateWithLifecycle()
     val progress by vm.finderProgress.collectAsStateWithLifecycle()
+    val period by vm.selectedAccountingPeriod.collectAsStateWithLifecycle()
     var tab by remember { mutableIntStateOf(0) }
     var query by remember { mutableStateOf("") }
     var target by remember { mutableStateOf<Long?>(null) }
@@ -56,9 +57,12 @@ fun InvoiceFinderScreen(vm: AppViewModel, nav: NavHostController) {
         target?.let { if (uris.isNotEmpty()) vm.addPurchaseInvoices(it, uris) }
         target = null
     }
+    val periodOrders = period?.let { selected ->
+        orders.filter { it.purchaseDateEpochDay in selected.startEpochDay..selected.endEpochDay }
+    }.orEmpty()
     val grouped = docs.groupBy { it.purchaseOrderId }
     val linesByOrder = purchaseLines.groupBy { it.purchaseOrderId }
-    val eligible = orders.filter { order ->
+    val eligible = periodOrders.filter { order ->
         val lines = linesByOrder[order.id].orEmpty()
         lines.isNotEmpty() && !isCancelledOrderForInvoiceFinder(lines)
     }
@@ -89,6 +93,7 @@ fun InvoiceFinderScreen(vm: AppViewModel, nav: NavHostController) {
                         Text("Purchase invoice centre", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
                         TextButton({ nav.navigate("invoice-finder/expenses") }) { Text("Expenses") }
                     }
+                    AccountingPeriodSelector(vm)
                     Text(suggestionsForEligible.size.toString() + " pending  •  " + approved.size +
                             " approved  •  " + missing.size + " missing  •  " + waived.size + " waived",
                         style = MaterialTheme.typography.bodySmall)
@@ -102,7 +107,7 @@ fun InvoiceFinderScreen(vm: AppViewModel, nav: NavHostController) {
                     }
                     if (progress.isNotBlank()) Text(progress,
                         style = MaterialTheme.typography.bodySmall)
-                    Text("Search invoice-less purchases, including waived purchases, using their exact connected mailbox. All matches require approval.",
+                    Text("Mailbox scans check all accounting periods, including waived purchases. Only purchases dated within the selected period appear here; matches require approval.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
