@@ -18,7 +18,7 @@ jobs:
       - name: Check out pinned responsive UI implementation
         uses: actions/checkout@v4
         with:
-          ref: 544c4c1b55a19458b6fa56a9d79d7e993ce12d21
+          ref: 6e9d5483d1ae633b61d8183ca57b1df80f0c77ee
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -57,7 +57,7 @@ jobs:
       - name: Check out pinned compatibility release
         uses: actions/checkout@v4
         with:
-          ref: 544c4c1b55a19458b6fa56a9d79d7e993ce12d21
+          ref: 6e9d5483d1ae633b61d8183ca57b1df80f0c77ee
           persist-credentials: false
       - name: Check out previous application and existing signing configuration
         uses: actions/checkout@v4
