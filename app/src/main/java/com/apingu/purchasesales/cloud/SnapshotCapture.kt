@@ -22,7 +22,7 @@ object SnapshotCapture {
     private val documentColumns = setOf("invoicePath","filePath","attachmentPath","pdfPath")
     private val secretColumns = setOf("dropboxAccessToken","dropboxAppKey","dropboxRefreshToken")
     val prefsNames = listOf("imei_sale_assignments","purchase_sales_business_settings")
-    private fun quote(s: String) = "\"" + s.replace("\"","\\\"") + "\""
+    private fun quote(s: String): String { require(s.matches(Regex("[A-Za-z0-9_]+"))); return "\"$s\"" }
     private fun fileHash(file: File): String {
         val md = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { i ->
