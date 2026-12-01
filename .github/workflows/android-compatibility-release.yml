@@ -1,0 +1,57 @@
+name: Android Compatibility Release
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/workflows/android-compatibility-release.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: android-compatibility-release
+  cancel-in-progress: false
+jobs:
+  signed-upgrade-and-artifact:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out pinned compatibility release
+        uses: actions/checkout@v4
+        with:
+          ref: f077efe8c1a1f93887321382663f4b15492ad2c1
+          persist-credentials: false
+      - name: Check out previous application and existing signing configuration
+        uses: actions/checkout@v4
+        with:
+          ref: 574bf7c28aa2f8e44379b5267bb40c68c548b233
+          path: legacy-ci
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+      - name: Ensure Android build-tools are installed
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Test exact signed release APK as update to original app
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 28
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: bash cloudflare/test/run-compatibility-release.sh
+      - name: Upload verified installable APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Purchase-Sales-Software-APK
+          path: release-artifact/
+          if-no-files-found: error
+          retention-days: 30
