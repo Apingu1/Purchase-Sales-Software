@@ -34,14 +34,14 @@ jobs:
       - name: Check out tested cloud implementation
         uses: actions/checkout@v4
         with:
-          ref: 31a0bd884e11cf283741e733930578805dfbf38c
+          ref: 3cfaaa6bdc7c64a71dc8b51e1b8a53550e55ddf5
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
       - name: Validate before accessing Cloudflare
         run: |
-          test "$(git rev-parse HEAD)" = "31a0bd884e11cf283741e733930578805dfbf38c"
+          test "$(git rev-parse HEAD)" = "3cfaaa6bdc7c64a71dc8b51e1b8a53550e55ddf5"
           node --check src/worker.mjs
           node --test test/*.test.mjs
           python3 test/schema_test.py

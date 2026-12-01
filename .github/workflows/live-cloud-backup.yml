@@ -1,9 +1,10 @@
 name: Live Cloud Backup Integration
 on:
   workflow_dispatch:
-  push:
+  workflow_run:
+    workflows: ["Deploy Cloud Backup"]
     branches: [main]
-    paths: [".github/workflows/live-cloud-backup.yml"]
+    types: [completed]
 permissions:
   contents: read
 concurrency:
@@ -11,19 +12,19 @@ concurrency:
   cancel-in-progress: false
 jobs:
   live-recovery:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - name: Check out pinned development implementation and live tests
         uses: actions/checkout@v4
         with:
-          ref: 7ec6eaf22f57d447554dfd5e309dd524722650c9
+          ref: 3cfaaa6bdc7c64a71dc8b51e1b8a53550e55ddf5
           persist-credentials: false
       - name: Verify live Worker health and unauthenticated access
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "7ec6eaf22f57d447554dfd5e309dd524722650c9"
+          test "$(git rev-parse HEAD)" = "3cfaaa6bdc7c64a71dc8b51e1b8a53550e55ddf5"
           base="https://purchase-sales-api.mumar1.workers.dev"
           curl --fail --silent --show-error --max-time 30 "$base/health" > /tmp/cloud-health.json
           python3 -c 'import json; x=json.load(open("/tmp/cloud-health.json")); assert x["ok"] and x["service"]=="purchase-sales-backup"'
