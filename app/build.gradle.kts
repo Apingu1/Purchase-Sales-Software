@@ -8,6 +8,8 @@ plugins {
 
 val ciVersionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
 val ciKeystorePath = System.getenv("PURCHASE_SALES_KEYSTORE_PATH")
+val compatibilityRelease = System.getenv("PURCHASE_SALES_COMPAT_RELEASE") == "true"
+if (compatibilityRelease) require(!ciKeystorePath.isNullOrBlank()) { "Compatibility release requires the existing update signing certificate" }
 // Microsoft Entra Application (client) ID is a PUBLIC OAuth identifier, not a secret.
 // Embed a working default in every APK so friends can simply tap Connect Outlook.
 val microsoftPublicClientId = "4f0b4647-34ae-4597-af86-f58a24678361"
@@ -15,6 +17,7 @@ val microsoftPublicClientId = "4f0b4647-34ae-4597-af86-f58a24678361"
 android {
     namespace = "com.apingu.purchasesales"
     compileSdk = 35
+    if (compatibilityRelease) testBuildType = "release"
 
     buildFeatures { buildConfig = true; compose = true }
 
@@ -53,6 +56,8 @@ android {
             }
         }
         release {
+            if (compatibilityRelease) signingConfig = signingConfigs.getByName("ciUpdate")
+            isDebuggable = false
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
