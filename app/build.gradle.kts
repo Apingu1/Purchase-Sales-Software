@@ -1,4 +1,5 @@
 plugins {
+    id("com.google.gms.google-services")
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -19,6 +20,7 @@ android {
 
     defaultConfig {
         applicationId = "com.apingu.purchasesales"
+        buildConfigField("boolean", "CLOUD_BACKUP_ENABLED", (System.getenv("PURCHASE_SALES_CLOUD_DEV") == "true").toString())
         buildConfigField("String", "MICROSOFT_CLIENT_ID", "\"$microsoftPublicClientId\"")
         manifestPlaceholders["appAuthRedirectScheme"] = "com.apingu.purchasesales"
         minSdk = 28
@@ -69,6 +71,8 @@ android {
 }
 
 dependencies {
+    implementation("com.google.firebase:firebase-auth:24.0.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
     val composeBom = platform("androidx.compose:compose-bom:2025.01.01")
     implementation(composeBom)
     androidTestImplementation(composeBom)

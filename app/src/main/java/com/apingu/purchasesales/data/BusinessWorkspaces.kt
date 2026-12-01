@@ -67,6 +67,9 @@ class BusinessWorkspaces(private val context: Context) {
         }
     }
 
+    fun catalogIds(): List<String> = ids().sortedBy { it != LEGACY_BUSINESS }
+    fun archivedIds(): Set<String> = archived().intersect(ids())
+
     suspend fun names(): Map<String, String> = withContext(Dispatchers.IO) {
         available.value.associateWith { id ->
             workspace(id).database.dao().getBusiness()?.businessName.orEmpty().ifBlank { if (id == LEGACY_BUSINESS) "Existing business" else "Unnamed business" }

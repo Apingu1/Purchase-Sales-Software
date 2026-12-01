@@ -1,5 +1,5 @@
 import {verifyToken} from "./auth.mjs";
-import {CHUNK_BYTES,MAX_MANIFEST_BYTES,isId,isRevision,validateManifest} from "./manifest.mjs";
+import {CHUNK_BYTES,MAX_MANIFEST_BYTES,isHash,isId,isRevision,validateManifest} from "./manifest.mjs";
 const json=(body,status=200)=>Response.json(body,{status,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 class HttpError extends Error{constructor(status,message){super(message);this.status=status;}}
 const fail=(status,message)=>{throw new HttpError(status,message);};
@@ -38,6 +38,13 @@ async function handle(req,env){
   if(a.active_device&&(b.takeover!==true||Math.floor(Date.now()/1000)-user.auth_time>300))fail(409,"Explicit takeover and recent sign-in required");
   const r=await db.prepare(`UPDATE cloud_accounts SET active_device=?,device_epoch=device_epoch+1 WHERE uid=? AND enabled=1 AND device_epoch=? AND COALESCE((SELECT MAX(revision) FROM cloud_backups WHERE uid=?),0)=?`).bind(b.deviceId,uid,a.device_epoch,uid,b.expectedRevision).run();
   if(changes(r)!==1)fail(409,"Account changed; refresh and restore first");return json({deviceEpoch:a.device_epoch+1});
+ }
+ if(path==="/v1/objects/missing"&&method==="POST"){
+  active(a,req);const b=await bodyJson(req,16384);
+  if(!Array.isArray(b.hashes)||b.hashes.length>90||!b.hashes.every(isHash))fail(400,"Invalid hashes");
+  const hashes=[...new Set(b.hashes)];if(!hashes.length)return json({missing:[]});
+  const rows=await db.prepare("SELECT sha256 FROM cloud_objects WHERE uid=? AND ready=1 AND sha256 IN ("+hashes.map(()=>"?").join(",")+")").bind(uid,...hashes).all();
+  const ready=new Set(rows.results.map(o=>o.sha256));return json({missing:hashes.filter(h=>!ready.has(h))});
  }
  const objectMatch=/^\/v1\/objects\/([0-9a-f]{64})$/.exec(path);
  if(objectMatch){

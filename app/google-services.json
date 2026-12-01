@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "357203250415",
+    "project_id": "purchase-sales-software",
+    "storage_bucket": "purchase-sales-software.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:357203250415:android:f3d55cb98878f755bb9f1a",
+        "android_client_info": {
+          "package_name": "com.apingu.purchasesales"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDJhwTdGVM8iD0YeUdKHWZgajXugOW9Xdg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
