@@ -47,7 +47,11 @@ instrument() {
 step "Clear disposable emulator application data"
 bounded 45 adb shell pm clear "$pkg"
 credentials
-instrument uploadAndAutomaticBackup
+if [[ "${1:-}" == "offline" ]]; then
+  instrument offlineChangeAutomaticallyBacksUpOnReconnect
+else
+  instrument uploadAndAutomaticBackup
+fi
 step "Capture synthetic device metadata"
 bounded 30 adb exec-out run-as "$pkg" cat files/cloud-test-device.json > "$meta"
 test -s "$meta"

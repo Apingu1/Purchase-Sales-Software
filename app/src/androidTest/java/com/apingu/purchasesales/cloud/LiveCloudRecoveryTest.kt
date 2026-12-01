@@ -171,6 +171,54 @@ class LiveCloudRecoveryTest {
             .put("id",state.deviceId()).put("epoch",state.epoch).put("revision",state.revision).toString())
     }
 
+    @Test fun offlineChangeAutomaticallyBacksUpOnReconnect() = runBlocking {
+        val api=login()
+        phase("Validate synthetic account"){assertSynthetic(api.latest())}
+        phase("Restore fixture before offline test",360000L){CloudCoordinator.bootstrap(app,allowTakeover=true)}
+        val state=CloudState(app)
+        val previous=state.revision
+        val b=app.workspaces.workspace(app.workspaces.catalogIds().single{it!=LEGACY_BUSINESS})
+        val cm=app.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        val automation=InstrumentationRegistry.getInstrumentation().uiAutomation
+        fun command(cmd:String){
+            automation.executeShellCommand(cmd).use{fd ->
+                android.os.ParcelFileDescriptor.AutoCloseInputStream(android.os.ParcelFileDescriptor.dup(fd.fileDescriptor)).use{it.readBytes()}
+            }
+        }
+        val update="CI queued update offline "+UUID.randomUUID()
+        try {
+            phase("Disable Wi-Fi and mobile data and confirm no active network",60000L){
+                command("svc wifi disable")
+                command("svc data disable")
+                while(cm.activeNetwork!=null)delay(500)
+            }
+            phase("Save a real local edit while offline"){
+                CloudMutationGate.mutate(app){
+                    val expense=b.database.dao().getExpenses().single()
+                    b.database.dao().updateExpense(expense.copy(details=update))
+                }
+                assertEquals(update,b.database.dao().getExpenses().single().details)
+                delay(15000)
+                assertNull("Emulator must remain offline",cm.activeNetwork)
+                assertEquals(previous,state.revision)
+                assertTrue(state.dirty>state.synced)
+            }
+        } finally {
+            command("svc data enable")
+            command("svc wifi enable")
+        }
+        phase("Reconnect network",60000L){while(cm.activeNetwork==null)delay(500)}
+        phase("Wait for WorkManager to publish queued offline edit",240000L){
+            while(state.revision<=previous||state.dirty>state.synced)delay(1500)
+        }
+        assertEquals(update,b.database.dao().getExpenses().single().details)
+        val latest=api.latest()
+        assertEquals(state.revision,latest.getLong("revision"))
+        assertSynthetic(latest)
+        File(app.filesDir,"cloud-test-device.json").writeText(JSONObject()
+            .put("id",state.deviceId()).put("epoch",state.epoch).put("revision",state.revision).put("offlineUpdate",update).toString())
+    }
+
     @Test fun restoreAfterDeviceResetAndRejectStaleDevice() = runBlocking {
         val api=login()
         val previousFile=File(app.filesDir,"cloud-test-device.json")
@@ -189,6 +237,10 @@ class LiveCloudRecoveryTest {
         assertNotEquals(previous.getString("id"),state.deviceId())
         assertTrue(state.epoch>previous.getLong("epoch"))
         phase("Verify recovered business records and attachments"){verifyRestored(true,true)}
+        if(previous.has("offlineUpdate")){
+            val b=app.workspaces.workspace(app.workspaces.catalogIds().single{it!=LEGACY_BUSINESS})
+            assertEquals(previous.getString("offlineUpdate"),b.database.dao().getExpenses().single().details)
+        }
         progress("Check stale device and stale revision rejection")
         val old=CloudDevice(previous.getString("id"),previous.getLong("epoch"))
         try {
