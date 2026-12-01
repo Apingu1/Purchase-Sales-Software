@@ -19,6 +19,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -137,7 +138,7 @@ fun InvoiceFinderScreen(vm: AppViewModel, nav: NavHostController) {
                             c.originalFileName.contains(query, true) || c.accountEmail.contains(query, true)
                     }
                     LazyColumn(
-                        Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp),
+                        Modifier.fillMaxSize().testTag("finder-list"), contentPadding = PaddingValues(12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         item { finderHeader() }
@@ -180,7 +181,7 @@ fun InvoiceFinderScreen(vm: AppViewModel, nav: NavHostController) {
                 }
                 1 -> {
                     val filtered = approved.filter(::matches)
-                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp),
+                    LazyColumn(Modifier.fillMaxSize().testTag("finder-list"), contentPadding = PaddingValues(12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         item { finderHeader() }
                         if (filtered.isEmpty()) item { FinderEmpty("No approved invoices", "Attach an invoice to a purchase to see it here.") }
@@ -201,7 +202,7 @@ fun InvoiceFinderScreen(vm: AppViewModel, nav: NavHostController) {
                 }
                 2 -> {
                     val filtered = missing.filter(::matches)
-                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp),
+                    LazyColumn(Modifier.fillMaxSize().testTag("finder-list"), contentPadding = PaddingValues(12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         item { finderHeader() }
                         if (filtered.isEmpty()) item { FinderEmpty("No missing invoices", "All purchases have an approved invoice.") }
@@ -219,7 +220,7 @@ fun InvoiceFinderScreen(vm: AppViewModel, nav: NavHostController) {
                 }
                 else -> {
                     val filtered = waived.filter(::matches)
-                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp),
+                    LazyColumn(Modifier.fillMaxSize().testTag("finder-list"), contentPadding = PaddingValues(12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         item { finderHeader() }
                         if (filtered.isEmpty()) item { FinderEmpty("No waived invoices",

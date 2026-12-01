@@ -11,6 +11,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -112,7 +113,7 @@ fun ExpenseInvoiceFinderScreen(vm: AppViewModel, nav: NavHostController) {
                         expense?.let(::matches) == true ||
                             candidate.originalFileName.contains(query, true)
                     }
-                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp),
+                    LazyColumn(Modifier.fillMaxSize().testTag("finder-list"), contentPadding = PaddingValues(12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         item { finderHeader() }
                         if (rows.isEmpty()) item { ExpenseFinderEmpty("No expenses awaiting invoice approval") }
@@ -148,7 +149,7 @@ fun ExpenseInvoiceFinderScreen(vm: AppViewModel, nav: NavHostController) {
                         2 -> missing
                         else -> waived
                     }.filter(::matches)
-                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp),
+                    LazyColumn(Modifier.fillMaxSize().testTag("finder-list"), contentPadding = PaddingValues(12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         item { finderHeader() }
                         if (list.isEmpty()) item { ExpenseFinderEmpty("No expenses in this category") }

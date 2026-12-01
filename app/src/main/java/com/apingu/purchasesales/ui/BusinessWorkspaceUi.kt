@@ -33,12 +33,14 @@ fun BusinessWorkspaceHost(app: PurchaseSalesApplication) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             // One owner of the Android status, navigation, cutout and keyboard insets.
             // Padding modifiers also consume the applied insets for descendant Scaffolds.
-            Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding().testTag("app-safe-content")) {
+            Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+              Box(Modifier.fillMaxSize().testTag("app-safe-content")) {
                 CompositionLocalProvider(LocalSupplierSuggestions provides suppliers) {
                     key(id) { PurchaseSalesRootV3(workspace) }
                 }
                 ImeiSelectionOverlay()
                 WhatsNewNotice()
+              }
             }
         }
     }

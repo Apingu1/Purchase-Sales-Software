@@ -1,0 +1,7 @@
+# Responsive UI refinement
+
+The workspace host applies and consumes Android safe drawing and keyboard insets once. Nested screens no longer reserve a second status bar. The business selector is compact, the main navigation is inside the usable display area, and a scrollable rail is used when at least 600dp of width is available. Narrow displays and large text use shorter navigation labels with full accessibility descriptions.
+
+Overview metrics and money/title rows adapt to available width and font scale. Purchase/sales/expense lists scroll including their filters and have reserved bottom space below the final record. Invoice finder headers scroll with their results. Sale and expense actions remain available, with secondary/destructive actions in menus. Supplier suggestions remain scoped to the selected business.
+
+The release workflow runs real-screen UI checks with a synthetic data set on a disposable API 35 emulator at 320, 390, 480 and 800dp widths, a wide/short profile and 130% font scaling, light/dark modes. It attempts both navigation overlays when available and exports screenshots. These tests cover navigation, title placement, data visibility, scrolling and selected menu actions; they are not exhaustive validation on all devices or every editor/keyboard interaction. The cloud backend, database schema and authentication logic are unchanged. The existing compatibility signing certificate is retained.
