@@ -1,0 +1,16 @@
+name = "purchase-sales-api"
+main = "src/worker.mjs"
+compatibility_date = "2026-11-24"
+account_id = "bb3f0e2a1b26570565a7e4e94b0274ff"
+workers_dev = true
+preview_urls = false
+[vars]
+FIREBASE_PROJECT_ID = "purchase-sales-software"
+[[d1_databases]]
+binding = "DB"
+database_name = "purchase-sales-accounts"
+database_id = "2c5527cf-aada-4072-8c7f-65b0d19305a2"
+migrations_dir = "migrations"
+[[r2_buckets]]
+binding = "BACKUPS"
+bucket_name = "purchase-sales-backups"
