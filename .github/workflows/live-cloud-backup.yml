@@ -1,0 +1,58 @@
+name: Live Cloud Backup Integration
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/workflows/live-cloud-backup.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: purchase-sales-live-synthetic-tests
+  cancel-in-progress: false
+jobs:
+  live-recovery:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out pinned development implementation and live tests
+        uses: actions/checkout@v4
+        with:
+          ref: 0e6a8c6dc2c9052d5426ec50ca765757921de5bb
+          persist-credentials: false
+      - name: Verify live Worker health and unauthenticated access
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "0e6a8c6dc2c9052d5426ec50ca765757921de5bb"
+          base="https://purchase-sales-api.mumar1.workers.dev"
+          curl --fail --silent --show-error --max-time 30 "$base/health" > /tmp/cloud-health.json
+          python3 -c 'import json; x=json.load(open("/tmp/cloud-health.json")); assert x["ok"] and x["service"]=="purchase-sales-backup"'
+          for mode in missing invalid; do
+            if [[ "$mode" = invalid ]]; then args=(-H "Authorization: Bearer invalid.test.token"); else args=(); fi
+            status="$(curl --silent --show-error --max-time 30 -o /tmp/cloud-auth-response.json -w '%{http_code}' "${args[@]}" "$base/v1/account")"
+            test "$status" = "401"
+          done
+          echo "Health and unauthenticated/invalid token rejection passed."
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Live Firebase login, Cloudflare upload and replacement-device recovery
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          FIREBASE_TEST_EMAIL: ${{ secrets.FIREBASE_TEST_EMAIL }}
+          FIREBASE_TEST_PASSWORD: ${{ secrets.FIREBASE_TEST_PASSWORD }}
+        with:
+          api-level: 28
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: bash cloudflare/test/run-live-android.sh
