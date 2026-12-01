@@ -10,7 +10,46 @@ concurrency:
   group: android-compatibility-release
   cancel-in-progress: false
 jobs:
+  responsive-ui:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Check out pinned responsive UI implementation
+        uses: actions/checkout@v4
+        with:
+          ref: 544c4c1b55a19458b6fa56a9d79d7e993ce12d21
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Validate real screens across phone sizes, font scales and navigation modes
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: bash cloudflare/test/run-responsive-ui.sh
+      - name: Upload responsive layout screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Responsive-UI-Screenshots
+          path: responsive-ui-screenshots/
+          if-no-files-found: ignore
+          retention-days: 14
   signed-upgrade-and-artifact:
+    needs: responsive-ui
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -18,7 +57,7 @@ jobs:
       - name: Check out pinned compatibility release
         uses: actions/checkout@v4
         with:
-          ref: c3ff2ed18af93a64bab99afd47ceccdd59fbe6e6
+          ref: 544c4c1b55a19458b6fa56a9d79d7e993ce12d21
           persist-credentials: false
       - name: Check out previous application and existing signing configuration
         uses: actions/checkout@v4
