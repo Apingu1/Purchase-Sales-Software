@@ -2,6 +2,8 @@ package com.apingu.purchasesales.cloud
 
 import android.content.Context
 import android.os.Build
+import android.os.Bundle
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.apingu.purchasesales.BuildConfig
@@ -29,6 +31,23 @@ class LiveCloudRecoveryTest {
     private val marker = "purchase-sales-ci-synthetic-live-fixture-v1-A"
     private val markerB = "purchase-sales-ci-synthetic-live-fixture-v1-B"
 
+    // Emit progress to adb immediately, without credentials or account identifiers.
+    private fun progress(stage:String){
+        InstrumentationRegistry.getInstrumentation().sendStatus(2,Bundle().apply{
+            putString("stream","\nLIVE TEST: "+stage+"\n")
+        })
+    }
+
+    private suspend fun <T> phase(stage:String,limit:Long=180000L,block:suspend ()->T):T{
+        progress("START "+stage)
+        val result=try { withTimeout(limit){block()} }
+            catch(e:kotlinx.coroutines.TimeoutCancellationException){
+                throw AssertionError("Timed out in live-test stage: "+stage,e)
+            }
+        progress("PASS "+stage)
+        return result
+    }
+
     private suspend fun login(): CloudApi {
         check(BuildConfig.CLOUD_BACKUP_ENABLED) { "Enable cloud development flag" }
         check(Build.FINGERPRINT.contains("generic",true) || Build.MODEL.contains("sdk",true)
@@ -44,16 +63,19 @@ class LiveCloudRecoveryTest {
         check(secretFile.delete())
         val auth=FirebaseAuth.getInstance()
         val user=try {
-            auth.signInWithEmailAndPassword(input.getString("email"),input.getString("password")).await().user
-                ?: error("No authenticated test user")
+            phase("Firebase sign-in",60000L){
+                auth.signInWithEmailAndPassword(input.getString("email"),input.getString("password")).await().user
+                    ?: error("No authenticated test user")
+            }
         } catch (_:Exception) { error("Firebase test sign-in failed; check the test secrets and Email/Password provider") }
-        user.reload().await()
+        phase("Reload Firebase verification state",60000L){user.reload().await()}
         if(!user.isEmailVerified){
             try { user.sendEmailVerification().await() } catch (_:Exception) {
                 error("Test email is unverified; verification message could not be sent")
             }
             error("Test email is unverified. A verification link was sent. Open it, then rerun.")
         }
+        progress("Firebase verified")
         return CloudApi(user.uid)
     }
 
@@ -115,25 +137,31 @@ class LiveCloudRecoveryTest {
 
     @Test fun uploadAndAutomaticBackup() = runBlocking {
         val api=login()
-        val before=api.account().getLong("revision")
-        if(before==0L)seed() else assertSynthetic(api.latest())
-        CloudCoordinator.bootstrap(app,allowTakeover=true)
+        val before=phase("Check approved account",60000L){api.account().getLong("revision")}
+        if(before==0L)phase("Seed two synthetic local businesses"){seed()}
+        else phase("Validate existing synthetic fixture"){assertSynthetic(api.latest())}
+        phase("Initial backup or existing fixture restore",360000L){CloudCoordinator.bootstrap(app,allowTakeover=true)}
         val state=CloudState(app)
         assertTrue(state.ready)
         assertTrue(state.revision>0)
-        assertSynthetic(api.latest())
-        verifyRestored(false,before>0L)
+        phase("Validate published backup and local records"){
+            assertSynthetic(api.latest())
+            verifyRestored(false,before>0L)
+        }
 
         val previous=state.revision
         val b=app.workspaces.workspace(app.workspaces.catalogIds().single{it!=LEGACY_BUSINESS})
-        CloudMutationGate.mutate(app) {
-            val expense=b.database.dao().getExpenses().single()
-            b.database.dao().updateExpense(expense.copy(details="CI queued update "+UUID.randomUUID()))
+        phase("Commit local change and queue automatic backup"){
+            CloudMutationGate.mutate(app) {
+                val expense=b.database.dao().getExpenses().single()
+                b.database.dao().updateExpense(expense.copy(details="CI queued update "+UUID.randomUUID()))
+            }
         }
         // WorkManager, not a manual call to sync(), must publish this change.
-        withTimeout(180000L) {
+        phase("Wait for automatic WorkManager backup",240000L){
             while(state.revision<=previous || state.dirty>state.synced)delay(1500)
         }
+        progress("Automatic backup committed")
         val latest=api.latest()
         assertEquals(state.revision,latest.getLong("revision"))
         assertSynthetic(latest)
@@ -148,16 +176,20 @@ class LiveCloudRecoveryTest {
         val previousFile=File(app.filesDir,"cloud-test-device.json")
         val previous=JSONObject(previousFile.readText())
         check(previousFile.delete())
-        val latest=api.latest()
-        assertSynthetic(latest)
-        assertEquals(previous.getLong("revision"),latest.getLong("revision"))
-        CloudCoordinator.bootstrap(app,allowTakeover=true)
+        val latest=phase("Fetch and validate latest backup"){
+            api.latest().also{
+                assertSynthetic(it)
+                assertEquals(previous.getLong("revision"),it.getLong("revision"))
+            }
+        }
+        phase("Download, verify and restore replacement device",360000L){CloudCoordinator.bootstrap(app,allowTakeover=true)}
         val state=CloudState(app)
         assertTrue(state.ready)
         assertEquals(previous.getLong("revision"),state.revision)
         assertNotEquals(previous.getString("id"),state.deviceId())
         assertTrue(state.epoch>previous.getLong("epoch"))
-        verifyRestored(true,true)
+        phase("Verify recovered business records and attachments"){verifyRestored(true,true)}
+        progress("Check stale device and stale revision rejection")
         val old=CloudDevice(previous.getString("id"),previous.getLong("epoch"))
         try {
             api.missing(listOf(sha256(marker.toByteArray(Charsets.UTF_8))),old)
