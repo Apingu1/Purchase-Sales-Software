@@ -18,12 +18,12 @@ jobs:
       - name: Check out pinned development implementation and live tests
         uses: actions/checkout@v4
         with:
-          ref: 0e6a8c6dc2c9052d5426ec50ca765757921de5bb
+          ref: 7ec6eaf22f57d447554dfd5e309dd524722650c9
           persist-credentials: false
       - name: Verify live Worker health and unauthenticated access
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "0e6a8c6dc2c9052d5426ec50ca765757921de5bb"
+          test "$(git rev-parse HEAD)" = "7ec6eaf22f57d447554dfd5e309dd524722650c9"
           base="https://purchase-sales-api.mumar1.workers.dev"
           curl --fail --silent --show-error --max-time 30 "$base/health" > /tmp/cloud-health.json
           python3 -c 'import json; x=json.load(open("/tmp/cloud-health.json")); assert x["ok"] and x["service"]=="purchase-sales-backup"'
