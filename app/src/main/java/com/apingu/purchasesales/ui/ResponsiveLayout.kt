@@ -37,7 +37,7 @@ fun ResponsiveTitleAmount(title: @Composable () -> Unit, amount: String) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ResponsiveActions(content: @Composable FlowRowScope.() -> Unit) {
+fun ResponsiveActions(content: @Composable () -> Unit) {
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalArrangement = Arrangement.spacedBy(0.dp), content = content)
+        verticalArrangement = Arrangement.spacedBy(0.dp)) { content() }
 }
