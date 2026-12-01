@@ -1,0 +1,83 @@
+name: Cloud Release Regression
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/workflows/cloud-release-regression.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: purchase-sales-live-synthetic-tests
+  cancel-in-progress: false
+jobs:
+  legacy-upgrade:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out pinned candidate tests
+        uses: actions/checkout@v4
+        with:
+          ref: 2571879564fd25b7ae0137284c3acefcf3a7384c
+          persist-credentials: false
+      - name: Check out exact previous Android implementation
+        uses: actions/checkout@v4
+        with:
+          ref: 574bf7c28aa2f8e44379b5267bb40c68c548b233
+          path: legacy-ci
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run actual APK upgrade and business regression on disposable emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 28
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: bash cloudflare/test/run-upgrade-android.sh
+  offline-recovery:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Check out pinned candidate tests
+        uses: actions/checkout@v4
+        with:
+          ref: 2571879564fd25b7ae0137284c3acefcf3a7384c
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Confirm deployed Worker responds
+        run: curl --fail --silent --show-error --max-time 30 https://purchase-sales-api.mumar1.workers.dev/health
+      - name: Live offline edit, automatic reconnect backup and replacement recovery
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          FIREBASE_TEST_EMAIL: ${{ secrets.FIREBASE_TEST_EMAIL }}
+          FIREBASE_TEST_PASSWORD: ${{ secrets.FIREBASE_TEST_PASSWORD }}
+        with:
+          api-level: 28
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: bash cloudflare/test/run-live-android.sh offline
