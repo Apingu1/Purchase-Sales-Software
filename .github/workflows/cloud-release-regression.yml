@@ -18,7 +18,7 @@ jobs:
       - name: Check out pinned candidate tests
         uses: actions/checkout@v4
         with:
-          ref: 2571879564fd25b7ae0137284c3acefcf3a7384c
+          ref: c3ff2ed18af93a64bab99afd47ceccdd59fbe6e6
           persist-credentials: false
       - name: Check out exact previous Android implementation
         uses: actions/checkout@v4
@@ -54,7 +54,7 @@ jobs:
       - name: Check out pinned candidate tests
         uses: actions/checkout@v4
         with:
-          ref: 2571879564fd25b7ae0137284c3acefcf3a7384c
+          ref: c3ff2ed18af93a64bab99afd47ceccdd59fbe6e6
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:

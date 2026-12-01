@@ -18,7 +18,7 @@ jobs:
       - name: Check out pinned compatibility release
         uses: actions/checkout@v4
         with:
-          ref: f077efe8c1a1f93887321382663f4b15492ad2c1
+          ref: c3ff2ed18af93a64bab99afd47ceccdd59fbe6e6
           persist-credentials: false
       - name: Check out previous application and existing signing configuration
         uses: actions/checkout@v4

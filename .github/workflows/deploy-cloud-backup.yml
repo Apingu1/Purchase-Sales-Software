@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       confirm_test_deploy:
-        description: "Deploy to the configured Worker/D1/R2 for synthetic testing only"
+        description: "Confirm deployment of self-service registration to the existing Worker/D1/R2"
         required: true
         type: boolean
         default: false
@@ -28,20 +28,20 @@ jobs:
           CONFIRMED: ${{ inputs.confirm_test_deploy }}
         run: |
           if [[ "$CONFIRMED" != "true" ]]; then
-            echo "::error::Select the test deployment confirmation before running."
+            echo "::error::Select the deployment confirmation before running."
             exit 1
           fi
       - name: Check out tested cloud implementation
         uses: actions/checkout@v4
         with:
-          ref: 3cfaaa6bdc7c64a71dc8b51e1b8a53550e55ddf5
+          ref: c3ff2ed18af93a64bab99afd47ceccdd59fbe6e6
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
       - name: Validate before accessing Cloudflare
         run: |
-          test "$(git rev-parse HEAD)" = "3cfaaa6bdc7c64a71dc8b51e1b8a53550e55ddf5"
+          test "$(git rev-parse HEAD)" = "c3ff2ed18af93a64bab99afd47ceccdd59fbe6e6"
           node --check src/worker.mjs
           node --test test/*.test.mjs
           python3 test/schema_test.py
@@ -74,4 +74,4 @@ jobs:
           status="$(curl --silent --show-error --max-time 30 --output /tmp/purchase-sales-auth.json --write-out '%{http_code}' "$base/v1/account")"
           test "$status" = "401"
           echo "Worker health passed; unauthenticated account access rejected."
-          echo "Live backup/restore tests with a synthetic approved account are still required."
+          echo "Live backup/restore regression with the dedicated synthetic account is still required."
