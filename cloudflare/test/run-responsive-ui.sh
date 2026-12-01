@@ -18,7 +18,22 @@ restore(){
   timeout 15s adb shell settings put system font_scale 1.0 || true
   timeout 15s adb shell cmd uimode night no || true
 }
-trap restore EXIT
+collect_screenshots(){
+  mkdir -p responsive-ui-screenshots
+  timeout 60s adb pull "/sdcard/Android/data/$pkg/files/layout-checks/." responsive-ui-screenshots/ || echo "::warning::Screenshot pull unavailable"
+}
+cleanup(){
+  local rc=$?
+  trap - EXIT
+  if [[ "$rc" -ne 0 ]]; then
+    mkdir -p responsive-ui-screenshots
+    timeout 20s adb exec-out screencap -p > responsive-ui-screenshots/failure.png || true
+  fi
+  collect_screenshots
+  restore
+  exit "$rc"
+}
+trap cleanup EXIT
 stage "Build offline-only UI test APKs"
 export PURCHASE_SALES_CLOUD_DEV=false
 bounded 900 gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
@@ -50,6 +65,4 @@ profile large 480x900 1.0 no threebutton
 profile accessible 390x844 1.3 no threebutton
 profile landscape 844x390 1.0 yes gestural
 profile tablet 800x1280 1.0 no gestural
-mkdir -p responsive-ui-screenshots
-bounded 60 adb pull "/sdcard/Android/data/$pkg/files/layout-checks/." responsive-ui-screenshots/ || echo "::warning::Screenshot pull unavailable"
 stage "All responsive UI profiles passed"

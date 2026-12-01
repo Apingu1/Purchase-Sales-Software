@@ -98,7 +98,9 @@ class ResponsiveLayoutTest {
         rule.onNodeWithText("Synthetic expense").assertIsDisplayed()
         snapshot("expense-record")
         go("more","More")
-        rule.onNodeWithText("Invoice Finder").performScrollTo().performClick()
+        // LazyColumn only composes visible items. Scroll the list before looking up its child.
+        rule.onNodeWithTag("more-list").performScrollToNode(hasText("Invoice Finder"))
+        rule.onNodeWithText("Invoice Finder").assertIsDisplayed().performClick()
         screenTitle("Invoice Finder")
         rule.onNodeWithTag("finder-list").assertIsDisplayed()
         snapshot("invoice-finder")

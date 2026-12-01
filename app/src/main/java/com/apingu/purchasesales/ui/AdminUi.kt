@@ -340,7 +340,7 @@ fun BusinessScreen(vm: AppViewModel, nav: NavHostController) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MoreScreen(nav: NavHostController) {
-    ScreenScaffold("More") { inner -> LazyColumn(Modifier.padding(inner), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    ScreenScaffold("More") { inner -> LazyColumn(Modifier.padding(inner).fillMaxSize().testTag("more-list"), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { MoreRow(Icons.Default.People, "Customers", "Saved customer cards and invoice codes") { nav.navigate("customers") } }
         item { MoreRow(Icons.Default.Payments, "Expenses", "Expenses and receipt attachments") { nav.navigate("expenses") } }
         item { MoreRow(Icons.Default.Assessment, "Profit & VAT", "Profit, VAT due/refund and selected-period export") { nav.navigate("reports") } }
