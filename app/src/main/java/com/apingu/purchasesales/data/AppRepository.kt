@@ -129,15 +129,16 @@ data class AccountingPeriodDeletionImpact(
     val expenses: Int, val documents: Int, val blockers: List<String>
 )
 
-class AppRepository(private val context: Context, private val db: AppDatabase) {
+class AppRepository(private val context: Context, private val db: AppDatabase, sharedDb: AppDatabase = db) {
     private val dao = db.dao()
+    private val sharedDao = sharedDb.dao()
 
     val business: Flow<BusinessEntity?> = dao.observeBusiness()
     val accountingPeriods = dao.observeAccountingPeriods()
-    val customers = dao.observeCustomers()
+    val customers = sharedDao.observeCustomers()
     val purchaseOrders = dao.observePurchaseOrders()
     val purchases = dao.observePurchases()
-    val emailAccounts = dao.observeEmailAccounts()
+    val emailAccounts = sharedDao.observeEmailAccounts()
     val pendingInvoiceCandidates = dao.observePendingInvoiceCandidates()
     val purchaseInvoices = dao.observeAllPurchaseInvoices()
     val sales = dao.observeSales()
@@ -397,10 +398,10 @@ class AppRepository(private val context: Context, private val db: AppDatabase) {
         require(value.companyName.isNotBlank()) { "Customer name is required" }
         require(value.invoiceCode.trim().length in 2..5) { "Customer invoice code must be 2–5 characters" }
         val normalized = value.copy(invoiceCode = value.invoiceCode.trim().uppercase())
-        return if (value.id == 0L) dao.insertCustomer(normalized) else { dao.updateCustomer(normalized); value.id }
+        return if (value.id == 0L) sharedDao.insertCustomer(normalized) else { sharedDao.updateCustomer(normalized); value.id }
     }
 
-    suspend fun deleteCustomer(value: CustomerEntity) = dao.deleteCustomer(value)
+    suspend fun deleteCustomer(value: CustomerEntity) = sharedDao.deleteCustomer(value)
 
     suspend fun savePurchaseOrder(draft: PurchaseOrderDraft, attachmentUri: Uri? = null): Long {
         require(draft.supplier.isNotBlank()) { "Supplier/store is required" }
@@ -1051,7 +1052,7 @@ class AppRepository(private val context: Context, private val db: AppDatabase) {
             draft.lines.forEach { require(it.item.isNotBlank() && it.quantity > 0 && it.unitNetPence >= 0) { "Each sale line needs an item, quantity and net price" } }
             if (draft.id > 0 && dao.countReturnsForSale(draft.id) > 0) error("This invoice has a customer return. Create a correcting/refund transaction rather than changing its stock lines.")
 
-            val customer = dao.getCustomer(draft.customerId) ?: error("Customer not found")
+            val customer = sharedDao.getCustomer(draft.customerId) ?: error("Customer not found")
             val existing = if (draft.id > 0) dao.getSale(draft.id) else null
             val invoiceNo = when {
                 draft.manualInvoiceNo != null -> normalizeManualInvoiceNumber(draft.manualInvoiceNo)
@@ -1368,7 +1369,7 @@ class AppRepository(private val context: Context, private val db: AppDatabase) {
         }
 
         val credit = dao.getCreditNote(creditId) ?: error("Credit note was not saved")
-        val customer = dao.getCustomer(sale.customerId) ?: error("Customer not found")
+        val customer = sharedDao.getCustomer(sale.customerId) ?: error("Customer not found")
         val business = dao.getBusiness() ?: BusinessEntity()
         val returns = dao.getSaleReturnsForCreditNote(creditId)
         val imeis = dao.getCreditNoteImeisForCreditNote(creditId).groupBy { it.saleReturnId }
@@ -1507,7 +1508,7 @@ class AppRepository(private val context: Context, private val db: AppDatabase) {
 
     suspend fun getFullData(): FullData = FullData(
         business = dao.getBusiness() ?: BusinessEntity(),
-        customers = dao.getCustomers(),
+        customers = sharedDao.getCustomers(),
         purchaseOrders = dao.getPurchaseOrders(),
         purchases = dao.getPurchases(),
         sales = dao.getSales(),

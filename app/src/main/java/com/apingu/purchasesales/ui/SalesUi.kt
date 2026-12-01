@@ -224,7 +224,7 @@ private data class SaleLineForm(var item: String, var qty: String, var unitNet: 
 @Composable
 fun SaleEditor(vm: AppViewModel, nav: NavHostController, id: Long) {
     val context = LocalContext.current
-    val autoInvoiceNumber = remember { InvoiceNumberPreferences.isAutoEnabled(context) }
+    val autoInvoiceNumber = remember { InvoiceNumberPreferences.isAutoEnabled(vm.storageContext) }
     val sales by vm.sales.collectAsStateWithLifecycle()
     val allLines by vm.saleLines.collectAsStateWithLifecycle()
     val customers by vm.customers.collectAsStateWithLifecycle()
@@ -546,7 +546,7 @@ fun CreditNoteEditor(
             .filter { it.saleLineId == line.id && it.creditNoteId != creditNoteId }
             .map { it.identifier }
             .toSet()
-        val assigned = ImeiAssignmentStore.get(context, line.id).filter { it !in alreadyCreditedElsewhere }
+        val assigned = ImeiAssignmentStore.get(vm.storageContext, line.id).filter { it !in alreadyCreditedElsewhere }
         val lineAllocations = allocations.filter { it.saleLineId == line.id }
         return assigned.map { identifier ->
             val exactPurchase = lineAllocations.asSequence()

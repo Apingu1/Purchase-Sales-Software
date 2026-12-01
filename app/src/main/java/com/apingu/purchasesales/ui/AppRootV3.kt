@@ -34,10 +34,11 @@ import com.apingu.purchasesales.util.*
 private val PendingReceiptStatusesV3 = setOf("RECEIPT_PENDING", "PARTIALLY_RECEIVED")
 
 @Composable
-fun PurchaseSalesRootV3() {
+fun PurchaseSalesRootV3(workspace: BusinessWorkspace? = null) {
     val context = LocalContext.current
     val app = context.applicationContext as PurchaseSalesApplication
-    val vm: AppViewModel = viewModel(factory = AppViewModel.factory(app))
+    val selectedWorkspace = workspace ?: app.workspaces.workspace(LEGACY_BUSINESS)
+    val vm: AppViewModel = viewModel(key = "business:" + selectedWorkspace.id, factory = AppViewModel.factory(app, selectedWorkspace))
     val nav = rememberNavController()
     val scheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()
     val message by vm.message.collectAsStateWithLifecycle()
@@ -55,7 +56,7 @@ fun PurchaseSalesRootV3() {
             snackbarHost = { SnackbarHost(snackbar) },
             contentWindowInsets = WindowInsets(0, 0, 0, 0)
         ) { outer ->
-            Box(Modifier.padding(outer).fillMaxSize()) { AppNavigationV3(nav, vm) }
+            Box(Modifier.padding(outer).fillMaxSize()) { AppNavigationV3(nav, vm, app, selectedWorkspace.id) }
         }
     }
 }
@@ -71,12 +72,15 @@ private val bottomItemsV3 = listOf(
 )
 
 @Composable
-private fun AppNavigationV3(nav: NavHostController, vm: AppViewModel) {
+private fun AppNavigationV3(nav: NavHostController, vm: AppViewModel, app: PurchaseSalesApplication, businessId: String) {
     val currentRoute = nav.currentBackStackEntryFlow.collectAsState(initial = nav.currentBackStackEntry).value?.destination?.route
     val showBottom = currentRoute in bottomItemsV3.map { it.route }
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = {
+            if (showBottom) BusinessWorkspaceSelector(app, vm, businessId)
+        },
         bottomBar = {
             if (showBottom) {
                 NavigationBar(windowInsets = WindowInsets(0, 0, 0, 0)) {

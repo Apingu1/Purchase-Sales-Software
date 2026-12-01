@@ -14,9 +14,11 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import java.io.File
 
-class AppViewModel(app: Application, private val repo: AppRepository) : AndroidViewModel(app) {
-    private val context: Context get() = getApplication<Application>().applicationContext
-    private val dao = (app as PurchaseSalesApplication).database.dao()
+class AppViewModel(app: Application, private val repo: AppRepository, private val workspace: BusinessWorkspace = (app as PurchaseSalesApplication).workspaces.workspace(LEGACY_BUSINESS)) : AndroidViewModel(app) {
+    val storageContext: Context get() = workspace.context
+    private val context: Context get() = storageContext
+    private val dao = workspace.database.dao()
+    private val sharedDao = workspace.sharedDatabase.dao()
 
     val business = repo.business.map { it ?: BusinessEntity() }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), BusinessEntity())
     val accountingPeriods = repo.accountingPeriods.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -81,7 +83,7 @@ class AppViewModel(app: Application, private val repo: AppRepository) : AndroidV
     }
 
     private suspend fun saveConnectedMailbox(email: String, provider: String) {
-        val existing = dao.getEmailAccount(email)
+        val existing = sharedDao.getEmailAccount(email)
         require(existing == null || existing.provider == provider ||
             setOf(existing.provider, provider) == setOf("GMAIL", "GMAIL_IMAP")) {
             "This email is already linked using another provider"
@@ -91,7 +93,7 @@ class AppViewModel(app: Application, private val repo: AppRepository) : AndroidV
             emailAddress = email, provider = provider,
             displayName = email, isEnabled = true, connectionState = "CONNECTED"
         )
-        if (existing == null) dao.insertEmailAccount(entry) else dao.updateEmailAccount(entry)
+        if (existing == null) sharedDao.insertEmailAccount(entry) else sharedDao.updateEmailAccount(entry)
     }
 
     fun disconnectMailbox(account: EmailAccountEntity) = action("Email account disconnected") {
@@ -100,7 +102,7 @@ class AppViewModel(app: Application, private val repo: AppRepository) : AndroidV
         } else {
             com.apingu.purchasesales.mail.MailCredentialVault.remove(context, account.emailAddress)
         }
-        dao.updateEmailAccount(account.copy(isEnabled = false, connectionState = "DISCONNECTED"))
+        sharedDao.updateEmailAccount(account.copy(isEnabled = false, connectionState = "DISCONNECTED"))
     }
 
     fun reportMailboxError(error: String) { _message.value = error }
@@ -112,7 +114,7 @@ class AppViewModel(app: Application, private val repo: AppRepository) : AndroidV
             _finderProgress.value = "Searching eligible connected purchasing mailboxes..."
             try {
                 val result = com.apingu.purchasesales.mail.InvoiceEmailFinder(
-                    context, (getApplication<Application>() as PurchaseSalesApplication).database
+                    context, workspace.database, workspace.sharedDatabase
                 ).scan()
                 val summary = "Checked " + result.purchasesChecked + " purchases • " +
                     result.newCandidates + " new invoice(s) • " + result.skippedPurchases + " skipped"
@@ -494,7 +496,7 @@ class AppViewModel(app: Application, private val repo: AppRepository) : AndroidV
 
     private suspend fun refreshTraceableInvoice(saleId: Long) {
         val sale = dao.getSale(saleId) ?: return
-        val customer = dao.getCustomer(sale.customerId) ?: return
+        val customer = sharedDao.getCustomer(sale.customerId) ?: return
         val business = dao.getBusiness() ?: BusinessEntity()
         val lines = dao.getSaleLinesForSale(saleId)
         val lineIds = lines.map { it.id }.toSet()
@@ -629,9 +631,9 @@ class AppViewModel(app: Application, private val repo: AppRepository) : AndroidV
     private fun safePeriodFileName(value: String): String = value.replace(Regex("[^A-Za-z0-9._-]+"), "_").trim('_').ifBlank { "Accounting_Period" }
 
     companion object {
-        fun factory(app: PurchaseSalesApplication): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+        fun factory(app: PurchaseSalesApplication, workspace: BusinessWorkspace = app.workspaces.workspace(LEGACY_BUSINESS)): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T = AppViewModel(app, app.repository) as T
+            override fun <T : ViewModel> create(modelClass: Class<T>): T = AppViewModel(app, workspace.repository, workspace) as T
         }
     }
 }

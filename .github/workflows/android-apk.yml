@@ -13,6 +13,7 @@ on:
       - feature/inventory-expenses-waivers-period-reset
       - feature/purchase-imei-camera-scanner
       - feature/purchase-imei-scanner-integrated
+      - feature/cloud-backup-business-authentication
   pull_request:
     branches:
       - main
@@ -103,7 +104,7 @@ jobs:
           echo "Persistent signing certificate verified: $ACTUAL"
 
       - name: Upload installable APK
-        if: steps.project.outputs.present == 'true'
+        if: steps.project.outputs.present == 'true' && github.ref_name != 'feature/cloud-backup-business-authentication'
         uses: actions/upload-artifact@v4
         with:
           name: Purchase-Sales-Software-APK

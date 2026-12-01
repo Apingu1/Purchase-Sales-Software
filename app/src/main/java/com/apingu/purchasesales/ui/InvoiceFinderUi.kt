@@ -139,7 +139,7 @@ fun InvoiceFinderScreen(vm: AppViewModel, nav: NavHostController) {
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         items(filtered, key = { it.id }) { c ->
-                            val staged = InvoiceCandidateCache.previewFile(context, c.id)
+                            val staged = InvoiceCandidateCache.previewFile(vm.storageContext, c.id)
                             ElevatedCard(Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text(orderMap[c.purchaseOrderId]?.supplier ?: "Purchase unavailable",

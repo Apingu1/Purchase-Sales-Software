@@ -27,12 +27,13 @@ data class InvoiceScanOutcome(
  * each invoice-less purchase. Never cross-search mailboxes. Nothing is
  * approved or uploaded until a user confirms the staged invoice.
  */
-class InvoiceEmailFinder(private val context: Context, private val db: AppDatabase) {
+class InvoiceEmailFinder(private val context: Context, private val db: AppDatabase, sharedDb: AppDatabase = db) {
     private val dao = db.dao()
+    private val sharedDao = sharedDb.dao()
     suspend fun scan(): InvoiceScanOutcome = withContext(Dispatchers.IO) {
         val orders = dao.getPurchaseOrders()
         val approved = dao.getAllPurchaseInvoices()
-        val accounts = dao.getEmailAccounts()
+        val accounts = sharedDao.getEmailAccounts()
         val errors = mutableListOf<String>()
         var searched = 0
         var found = 0
@@ -97,7 +98,7 @@ class InvoiceEmailFinder(private val context: Context, private val db: AppDataba
                         if (isCancelledOrderForInvoiceFinder(currentLines))
                             return@withTransaction 0L
                         if (InvoiceFinderRules.blockReason(current, dao.getAllPurchaseInvoices(),
-                                dao.getEmailAccounts()) != null) return@withTransaction 0L
+                                sharedDao.getEmailAccounts()) != null) return@withTransaction 0L
                         val candidate = InvoiceCandidateEntity(
                             purchaseOrderId = current.id,
                             accountEmail = mailbox.emailAddress,
@@ -131,7 +132,7 @@ class InvoiceEmailFinder(private val context: Context, private val db: AppDataba
                         found++
                     }
                 }
-                dao.updateEmailAccount(mailbox.copy(lastCheckedAtMillis = System.currentTimeMillis()))
+                sharedDao.updateEmailAccount(mailbox.copy(lastCheckedAtMillis = System.currentTimeMillis()))
             } catch (ex: Exception) {
                 errors += order.supplier.take(36) + " / " + order.orderNumber.take(30) +
                     " (" + mailbox.emailAddress + "): " + (ex.message ?: "search error")
@@ -220,7 +221,7 @@ class InvoiceEmailFinder(private val context: Context, private val db: AppDataba
                             found++
                         }
                     }
-                    dao.updateEmailAccount(mailbox.copy(lastCheckedAtMillis = System.currentTimeMillis()))
+                    sharedDao.updateEmailAccount(mailbox.copy(lastCheckedAtMillis = System.currentTimeMillis()))
                 } catch (error: Exception) {
                     errors += "Expense " + expense.supplier.take(32) + " / " + reference.take(24) +
                         ": " + (error.message ?: "search error")

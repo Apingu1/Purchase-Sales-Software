@@ -3,6 +3,7 @@ package com.apingu.purchasesales.sync
 import android.content.Context
 import androidx.work.*
 import com.apingu.purchasesales.data.*
+import com.apingu.purchasesales.PurchaseSalesApplication
 import com.apingu.purchasesales.util.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -15,7 +16,11 @@ import java.time.LocalDate
 class DropboxSyncWorker(appContext: Context, params: WorkerParameters) : CoroutineWorker(appContext, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         try {
-            val db = AppDatabase.create(applicationContext)
+            val app = applicationContext as PurchaseSalesApplication
+            val id = inputData.getString("businessId") ?: LEGACY_BUSINESS
+            val workspace = app.workspaces.workspace(id)
+            val scopedContext = workspace.context
+            val db = workspace.database
             val dao = db.dao()
             val business = dao.getBusiness() ?: return@withContext Result.success()
             if (!business.dropboxAutoSync) return@withContext Result.success()
@@ -30,7 +35,7 @@ class DropboxSyncWorker(appContext: Context, params: WorkerParameters) : Corouti
             val purchases = dao.getPurchases()
             val orders = dao.getPurchaseOrders()
             val approvedInvoices = dao.getAllPurchaseInvoices()
-            val customers = dao.getCustomers()
+            val customers = workspace.sharedDatabase.dao().getCustomers()
             val sales = dao.getSales()
             val saleLines = dao.getSaleLines()
             val allocations = dao.getSaleAllocations()
@@ -43,13 +48,13 @@ class DropboxSyncWorker(appContext: Context, params: WorkerParameters) : Corouti
             val root = "/" + business.dropboxRoot.trim().trim('/').ifBlank { "Purchase-Sales-Software" }
 
             // Period resets remove the former accounting folder as well as local records.
-            val periodDeletes = DropboxDeletionQueue.pendingPeriods(applicationContext)
+            val periodDeletes = DropboxDeletionQueue.pendingPeriods(scopedContext)
             periodDeletes.forEach { folder ->
                 DropboxApi.deleteIfExists(token, "$root/Accounting Periods/$folder")
             }
-            DropboxDeletionQueue.removePeriods(applicationContext, periodDeletes)
+            DropboxDeletionQueue.removePeriods(scopedContext, periodDeletes)
 
-            val expenseDeletes = DropboxDeletionQueue.pendingExpenses(applicationContext)
+            val expenseDeletes = DropboxDeletionQueue.pendingExpenses(scopedContext)
             val removedExpenseDeletes = mutableSetOf<String>()
             expenseDeletes.forEach { raw ->
                 val sep = raw.indexOf('\t')
@@ -65,11 +70,11 @@ class DropboxSyncWorker(appContext: Context, params: WorkerParameters) : Corouti
                     }
                 }
             }
-            DropboxDeletionQueue.removeExpenses(applicationContext, removedExpenseDeletes)
+            DropboxDeletionQueue.removeExpenses(scopedContext, removedExpenseDeletes)
 
             // Apply queued sales-invoice deletions before uploading the current state. This removes
             // stale Dropbox PDFs after local invoice deletion, renumbering or accounting-period moves.
-            val pendingSaleDeletes = DropboxDeletionQueue.pendingSales(applicationContext)
+            val pendingSaleDeletes = DropboxDeletionQueue.pendingSales(scopedContext)
             val completedSaleDeletes = mutableListOf<PendingSaleInvoiceDeletion>()
             pendingSaleDeletes.forEach { pendingDelete ->
                 val period = periods.firstOrNull {
@@ -83,9 +88,9 @@ class DropboxSyncWorker(appContext: Context, params: WorkerParameters) : Corouti
                     completedSaleDeletes += pendingDelete
                 }
             }
-            DropboxDeletionQueue.removeSales(applicationContext, completedSaleDeletes)
+            DropboxDeletionQueue.removeSales(scopedContext, completedSaleDeletes)
 
-            val pendingPurchaseDeletes = DropboxDeletionQueue.pendingPurchases(applicationContext)
+            val pendingPurchaseDeletes = DropboxDeletionQueue.pendingPurchases(scopedContext)
             val completedPurchaseDeletes = mutableListOf<PendingPurchaseInvoiceDeletion>()
             pendingPurchaseDeletes.forEach { pendingDelete ->
                 val period = periods.firstOrNull {
@@ -99,9 +104,9 @@ class DropboxSyncWorker(appContext: Context, params: WorkerParameters) : Corouti
                     completedPurchaseDeletes += pendingDelete
                 }
             }
-            DropboxDeletionQueue.removePurchases(applicationContext, completedPurchaseDeletes)
+            DropboxDeletionQueue.removePurchases(scopedContext, completedPurchaseDeletes)
 
-            val pendingCreditDeletes = DropboxDeletionQueue.pendingCreditNotes(applicationContext)
+            val pendingCreditDeletes = DropboxDeletionQueue.pendingCreditNotes(scopedContext)
             val completedCreditDeletes = mutableListOf<PendingCreditNoteDeletion>()
             pendingCreditDeletes.forEach { pendingDelete ->
                 val period = periods.firstOrNull {
@@ -115,10 +120,10 @@ class DropboxSyncWorker(appContext: Context, params: WorkerParameters) : Corouti
                     completedCreditDeletes += pendingDelete
                 }
             }
-            DropboxDeletionQueue.removeCreditNotes(applicationContext, completedCreditDeletes)
+            DropboxDeletionQueue.removeCreditNotes(scopedContext, completedCreditDeletes)
 
             // Recovery and inventory remain global/all-time by design.
-            val recoveryDir = File(applicationContext.filesDir, "recovery").apply { mkdirs() }
+            val recoveryDir = File(scopedContext.filesDir, "recovery").apply { mkdirs() }
             val allPurchases = File(recoveryDir, "PURCHASES.txt").apply { writeText(purchasesDump(purchases)) }
             val pending = File(recoveryDir, "PENDING_PURCHASES.txt").apply { writeText(pendingDump(purchases)) }
             val inventory = File(recoveryDir, "INVENTORY.txt").apply { writeText(inventoryDump(inv)) }
@@ -126,7 +131,7 @@ class DropboxSyncWorker(appContext: Context, params: WorkerParameters) : Corouti
             DropboxApi.upload(token, "$root/Recovery/PENDING_PURCHASES.txt", pending.readBytes())
             DropboxApi.upload(token, "$root/Recovery/INVENTORY.txt", inventory.readBytes())
 
-            val exportDir = File(applicationContext.filesDir, "exports").apply { mkdirs() }
+            val exportDir = File(scopedContext.filesDir, "exports").apply { mkdirs() }
 
             // Every accounting period receives its own workbook and document tree. Transaction date
             // determines the folder automatically, so purchases/sales from different periods never mix.
@@ -230,7 +235,7 @@ class DropboxSyncWorker(appContext: Context, params: WorkerParameters) : Corouti
                 DropboxApi.deleteIfExists(token, "$root/Excel/$label")
             }
 
-            db.close()
+            // Application owns the pinned Room instance; never close it from a worker.
             Result.success()
         } catch (_: Exception) {
             Result.retry()
@@ -239,10 +244,13 @@ class DropboxSyncWorker(appContext: Context, params: WorkerParameters) : Corouti
 
     companion object {
         fun enqueue(context: Context) {
+            val id = (context as? BusinessStorageContext)?.businessId ?: LEGACY_BUSINESS
             val request = OneTimeWorkRequestBuilder<DropboxSyncWorker>()
+                .setInputData(workDataOf("businessId" to id))
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .build()
-            WorkManager.getInstance(context).enqueueUniqueWork("dropbox-auto-sync", ExistingWorkPolicy.REPLACE, request)
+            val name = if (id == LEGACY_BUSINESS) "dropbox-auto-sync" else "dropbox-auto-sync-$id"
+            WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(name, ExistingWorkPolicy.REPLACE, request)
         }
     }
 }

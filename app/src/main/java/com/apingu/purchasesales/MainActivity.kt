@@ -5,13 +5,15 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import com.apingu.purchasesales.data.AppDatabase
-import com.apingu.purchasesales.data.AppRepository
-import com.apingu.purchasesales.ui.PurchaseSalesHost
+import com.apingu.purchasesales.data.BusinessWorkspaces
+import com.apingu.purchasesales.data.LEGACY_BUSINESS
+import com.apingu.purchasesales.ui.BusinessWorkspaceHost
 
 class PurchaseSalesApplication : Application() {
-    val database by lazy { AppDatabase.create(this) }
-    val repository by lazy { AppRepository(this, database) }
+    val workspaces by lazy { BusinessWorkspaces(this) }
+    // Legacy access remains the shared library for existing email OAuth callbacks.
+    val database get() = workspaces.sharedDatabase
+    val repository get() = workspaces.workspace(LEGACY_BUSINESS).repository
 }
 
 class MainActivity : ComponentActivity() {
@@ -19,6 +21,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val app = application as PurchaseSalesApplication
-        setContent { PurchaseSalesHost(app) }
+        setContent { BusinessWorkspaceHost(app) }
     }
 }

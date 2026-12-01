@@ -261,7 +261,7 @@ fun BusinessScreen(vm: AppViewModel, nav: NavHostController) {
     var terms by remember(b) { mutableStateOf(b.invoiceTerms) }
     var footer by remember(b) { mutableStateOf(b.invoiceFooter) }
     var invoiceIdentifier by remember(b) { mutableStateOf(b.invoiceIdentifier) }
-    var autoInvoiceNumber by remember { mutableStateOf(InvoiceNumberPreferences.isAutoEnabled(context)) }
+    var autoInvoiceNumber by remember { mutableStateOf(InvoiceNumberPreferences.isAutoEnabled(vm.storageContext)) }
     var dbToken by remember(b) { mutableStateOf(b.dropboxAccessToken) }
     var dbKey by remember(b) { mutableStateOf(b.dropboxAppKey) }
     var dbRefresh by remember(b) { mutableStateOf(b.dropboxRefreshToken) }
@@ -295,7 +295,7 @@ fun BusinessScreen(vm: AppViewModel, nav: NavHostController) {
         Text("Each purchase invoice, sales PDF, expense receipt and Excel workbook is automatically placed under its matching Accounting Periods/<period name>/ folder based on the transaction date.", style = MaterialTheme.typography.bodySmall)
         TextButton(onClick = { showDropboxTokenHelp = true }, contentPadding = PaddingValues(0.dp)) { Icon(Icons.Default.HelpOutline, null); Spacer(Modifier.width(6.dp)); Text("How do I get an access token?") }
         FormField("Dropbox access token", dbToken, { dbToken = it }); FormField("Dropbox App Key (optional)", dbKey, { dbKey = it }); FormField("Dropbox refresh token (optional)", dbRefresh, { dbRefresh = it }); FormField("Dropbox root folder", dbRoot, { dbRoot = it }); Row(verticalAlignment = Alignment.CenterVertically) { Switch(auto, { auto = it }); Spacer(Modifier.width(10.dp)); Text("Automatic Dropbox sync") }
-        Button({ InvoiceNumberPreferences.setAutoEnabled(context, autoInvoiceNumber); vm.saveBusiness(b.copy(businessName = name, address = address, vatNumber = vat, companyNumber = company, email = email, phone = phone, bankDetails = bank, invoiceTerms = terms, invoiceFooter = footer, invoiceIdentifier = invoiceIdentifier, dropboxAccessToken = dbToken, dropboxAppKey = dbKey, dropboxRefreshToken = dbRefresh, dropboxRoot = dbRoot, dropboxAutoSync = auto)) { nav.popBackStack() } }, Modifier.fillMaxWidth()) { Icon(Icons.Default.Save, null); Text(" Save business details") }; Spacer(Modifier.height(20.dp))
+        Button({ InvoiceNumberPreferences.setAutoEnabled(vm.storageContext, autoInvoiceNumber); vm.saveBusiness(b.copy(businessName = name, address = address, vatNumber = vat, companyNumber = company, email = email, phone = phone, bankDetails = bank, invoiceTerms = terms, invoiceFooter = footer, invoiceIdentifier = invoiceIdentifier, dropboxAccessToken = dbToken, dropboxAppKey = dbKey, dropboxRefreshToken = dbRefresh, dropboxRoot = dbRoot, dropboxAutoSync = auto)) { nav.popBackStack() } }, Modifier.fillMaxWidth()) { Icon(Icons.Default.Save, null); Text(" Save business details") }; Spacer(Modifier.height(20.dp))
     } }
 
     if (showDropboxTokenHelp) {

@@ -113,7 +113,7 @@ fun ExpenseInvoiceFinderScreen(vm: AppViewModel, nav: NavHostController) {
                         verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(rows, key = { it.id }) { candidate ->
                             val expense = expenses.firstOrNull { it.id == candidate.expenseId }
-                            val cache = InvoiceCandidateCache.previewFile(context, -candidate.id)
+                            val cache = InvoiceCandidateCache.previewFile(vm.storageContext, -candidate.id)
                             ElevatedCard(Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                     Text(expense?.supplier ?: "Expense unavailable",
