@@ -15,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -59,22 +60,22 @@ fun SalesScreen(vm: AppViewModel, nav: NavHostController) {
         .sortedWith(compareByDescending<LedgerRow> { it.day }.thenByDescending { it.sortId })
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Sales") }) },
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = { TopAppBar(title = { ScreenTitle("Sales") }, windowInsets = WindowInsets(0, 0, 0, 0)) },
         floatingActionButton = {
             FloatingActionButton({ nav.navigate("sale/new") }) { Icon(Icons.Default.Add, "New sale") }
         }
     ) { inner ->
-        Column(Modifier.padding(inner)) {
-            AccountingPeriodSelector(vm, Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
-            if (ledger.isEmpty()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        LazyColumn(Modifier.padding(inner).fillMaxSize().testTag("sales-list"),
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 88.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            item { AccountingPeriodSelector(vm, Modifier.padding(vertical = 4.dp)) }
+            if (ledger.isEmpty()) item {
+                Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
                     EmptyState("No sales invoices or credit notes in this accounting period")
                 }
-            } else {
-                LazyColumn(
-                    contentPadding = PaddingValues(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
+            }
                     items(ledger, key = { row -> if (row.sale != null) "S-${row.sale.id}" else "C-${row.credit!!.id}" }) { row ->
                         val sale = row.sale
                         val credit = row.credit
@@ -91,48 +92,38 @@ fun SalesScreen(vm: AppViewModel, nav: NavHostController) {
                             }
                             ElevatedCard(Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    Row(Modifier.fillMaxWidth()) {
-                                        Column(Modifier.weight(1f)) {
-                                            Text(sale.invoiceNo, fontWeight = FontWeight.Bold)
-                                            Text(customerMap[sale.customerId]?.companyName ?: "Customer", style = MaterialTheme.typography.bodySmall)
-                                        }
-                                        Text(formatMoney(sale.grossPence), fontWeight = FontWeight.Bold)
-                                    }
+                                    ResponsiveTitleAmount(title = {
+                                        Text(sale.invoiceNo, fontWeight = FontWeight.Bold)
+                                        Text(customerMap[sale.customerId]?.companyName ?: "Customer", style = MaterialTheme.typography.bodySmall)
+                                    }, amount = formatMoney(sale.grossPence))
                                     Text(itemSummary, style = MaterialTheme.typography.bodyMedium)
                                     Text(
                                         "${saleItems.size} item line${if (saleItems.size == 1) "" else "s"} • $totalQty units • ${displayDate(sale.saleDateEpochDay)} • ${VatTypes.label(sale.vatType)}",
                                         style = MaterialTheme.typography.bodySmall
                                     )
-                                    Row {
-                                        TextButton({ nav.navigate("sale/${sale.id}") }) {
-                                            Icon(Icons.Default.Edit, null)
-                                            Text(" Edit")
+                                    var actionsOpen by remember(sale.id) { mutableStateOf(false) }
+                                    ResponsiveActions {
+                                        TextButton({ nav.navigate("sale/${sale.id}") }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                                            Icon(Icons.Default.Edit, null, Modifier.size(18.dp)); Text(" Edit")
                                         }
                                         TextButton({
                                             vm.prepareSaleInvoicePreview(sale.id) { path ->
                                                 previewSale = path to (sale.invoiceNo + ".pdf")
                                             }
-                                        }) {
-                                            Icon(Icons.Default.Visibility, null)
-                                            Text(" Preview PDF")
+                                        }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                                            Icon(Icons.Default.Visibility, null, Modifier.size(18.dp)); Text(" Preview")
                                         }
-                                    }
-                                    Row {
-                                        TextButton({
-                                            downloadSale = sale
-                                            invoiceDownloadLauncher.launch("${sale.invoiceNo}.pdf")
-                                        }) {
-                                            Icon(Icons.Default.Download, null)
-                                            Text(" Download PDF")
+                                        Box {
+                                            IconButton({ actionsOpen = true }) { Icon(Icons.Default.MoreVert, "Invoice actions") }
+                                            DropdownMenu(actionsOpen, { actionsOpen = false }) {
+                                                DropdownMenuItem(text = { Text("Download PDF") }, leadingIcon = { Icon(Icons.Default.Download, null) },
+                                                    onClick = { actionsOpen = false; downloadSale = sale; invoiceDownloadLauncher.launch("${sale.invoiceNo}.pdf") })
+                                                DropdownMenuItem(text = { Text("Issue credit note") }, leadingIcon = { Icon(Icons.Default.KeyboardReturn, null) },
+                                                    onClick = { actionsOpen = false; nav.navigate("credit-note/${sale.id}") })
+                                                DropdownMenuItem(text = { Text("Delete invoice") }, leadingIcon = { Icon(Icons.Default.DeleteOutline, null) },
+                                                    onClick = { actionsOpen = false; deleteSale = sale })
+                                            }
                                         }
-                                        TextButton({ nav.navigate("credit-note/${sale.id}") }) {
-                                            Icon(Icons.Default.KeyboardReturn, null)
-                                            Text(" Issue credit note")
-                                        }
-                                    }
-                                    TextButton({ deleteSale = sale }) {
-                                        Icon(Icons.Default.DeleteOutline, null)
-                                        Text(" Delete invoice")
                                     }
                                 }
                             }
@@ -140,40 +131,36 @@ fun SalesScreen(vm: AppViewModel, nav: NavHostController) {
                             val original = saleMap[credit.saleId]
                             ElevatedCard(Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                        Column(Modifier.weight(1f)) {
-                                            Text(credit.creditNoteNo, fontWeight = FontWeight.Bold)
-                                            Text("CREDIT NOTE", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                                        }
-                                        Text("-${formatMoney(credit.grossPence)}", fontWeight = FontWeight.Bold)
-                                    }
+                                    ResponsiveTitleAmount(title = {
+                                        Text(credit.creditNoteNo, fontWeight = FontWeight.Bold)
+                                        Text("CREDIT NOTE", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                                    }, amount = "-${formatMoney(credit.grossPence)}")
                                     Text(customerMap[original?.customerId]?.companyName ?: "Customer", style = MaterialTheme.typography.bodySmall)
                                     Text("Against ${original?.invoiceNo ?: "sales invoice"} • ${displayDate(credit.creditDateEpochDay)}", style = MaterialTheme.typography.bodySmall)
                                     if (credit.notes.isNotBlank()) Text(credit.notes, style = MaterialTheme.typography.bodySmall)
-                                    Row {
-                                        TextButton({ nav.navigate("credit-note/edit/${credit.id}") }) {
-                                            Icon(Icons.Default.Edit, null)
-                                            Text(" Edit")
+                                    var actionsOpen by remember(credit.id) { mutableStateOf(false) }
+                                    ResponsiveActions {
+                                        TextButton({ nav.navigate("credit-note/edit/${credit.id}") }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                                            Icon(Icons.Default.Edit, null, Modifier.size(18.dp)); Text(" Edit")
                                         }
                                         TextButton({
                                             downloadCredit = credit
                                             creditDownloadLauncher.launch("${credit.creditNoteNo}.pdf")
-                                        }) {
-                                            Icon(Icons.Default.Download, null)
-                                            Text(" Download credit note")
+                                        }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                                            Icon(Icons.Default.Download, null, Modifier.size(18.dp)); Text(" Download")
                                         }
-                                    }
-                                    TextButton({ deleteCredit = credit }) {
-                                        Icon(Icons.Default.DeleteOutline, null)
-                                        Text(" Delete credit note")
+                                        Box {
+                                            IconButton({ actionsOpen = true }) { Icon(Icons.Default.MoreVert, "Credit note actions") }
+                                            DropdownMenu(actionsOpen, { actionsOpen = false }) {
+                                                DropdownMenuItem(text = { Text("Delete credit note") }, leadingIcon = { Icon(Icons.Default.DeleteOutline, null) },
+                                                    onClick = { actionsOpen = false; deleteCredit = credit })
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-                    item { Spacer(Modifier.height(70.dp)) }
-                }
-            }
         }
     }
 

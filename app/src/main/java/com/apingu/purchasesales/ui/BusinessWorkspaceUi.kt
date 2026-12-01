@@ -8,6 +8,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -21,10 +22,25 @@ import kotlinx.coroutines.launch
 fun BusinessWorkspaceHost(app: PurchaseSalesApplication) {
     val id by app.workspaces.active.collectAsStateWithLifecycle()
     val scheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()
+    val workspace = remember(id) { app.workspaces.workspace(id) }
+    val orders by workspace.repository.purchaseOrders.collectAsStateWithLifecycle(initialValue = emptyList())
+    val expenses by workspace.repository.expenses.collectAsStateWithLifecycle(initialValue = emptyList())
+    val suppliers = remember(orders, expenses) {
+        (orders.map { it.supplier } + expenses.map { it.supplier })
+            .map { it.trim() }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }.sortedBy { it.lowercase() }
+    }
     MaterialTheme(colorScheme = scheme) {
-        key(id) { PurchaseSalesRootV3(app.workspaces.workspace(id)) }
-        ImeiSelectionOverlay()
-        WhatsNewNotice()
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            // One owner of the Android status, navigation, cutout and keyboard insets.
+            // Padding modifiers also consume the applied insets for descendant Scaffolds.
+            Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding().testTag("app-safe-content")) {
+                CompositionLocalProvider(LocalSupplierSuggestions provides suppliers) {
+                    key(id) { PurchaseSalesRootV3(workspace) }
+                }
+                ImeiSelectionOverlay()
+                WhatsNewNotice()
+            }
+        }
     }
 }
 
@@ -56,7 +72,7 @@ fun BusinessWorkspaceSelector(app: PurchaseSalesApplication, vm: AppViewModel, i
         }
     }
     Surface(tonalElevation = 2.dp) {
-        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 2.dp),
+        Row(Modifier.fillMaxWidth().testTag("business-selector").padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
                 TextButton(onClick = { menu = true }, enabled = !busy) {

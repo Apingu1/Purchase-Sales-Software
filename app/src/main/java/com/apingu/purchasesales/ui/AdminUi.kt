@@ -14,6 +14,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
@@ -32,7 +33,7 @@ fun CustomersScreen(vm: AppViewModel, nav: NavHostController) {
     var newDialog by remember { mutableStateOf(false) }
     Scaffold(topBar = { TopAppBar(title = { Text("Customers") }, navigationIcon = { IconButton({ nav.popBackStack() }) { Icon(Icons.Default.ArrowBack, "Back") } }) }, floatingActionButton = { FloatingActionButton({ newDialog = true }) { Icon(Icons.Default.Add, null) } }) { inner ->
         if (customers.isEmpty()) Box(Modifier.padding(inner).fillMaxSize(), contentAlignment = Alignment.Center) { EmptyState("Create customers for sales invoices") }
-        else LazyColumn(Modifier.padding(inner), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { items(customers, key = { it.id }) { c -> ElevatedCard(Modifier.fillMaxWidth(), onClick = { edit = c }) { Row(Modifier.padding(16.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(c.companyName, fontWeight = FontWeight.SemiBold); Text("Invoice code ${c.invoiceCode}", style = MaterialTheme.typography.bodySmall) }; Icon(Icons.Default.ChevronRight, null) } } } }
+        else LazyColumn(Modifier.padding(inner), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 88.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { items(customers, key = { it.id }) { c -> ElevatedCard(Modifier.fillMaxWidth(), onClick = { edit = c }) { Row(Modifier.padding(16.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(c.companyName, fontWeight = FontWeight.SemiBold); Text("Invoice code ${c.invoiceCode}", style = MaterialTheme.typography.bodySmall) }; Icon(Icons.Default.ChevronRight, null) } } } }
     }
     if (newDialog) CustomerDialog(null, { newDialog = false }) { vm.saveCustomer(it) { newDialog = false } }
     edit?.let { c -> CustomerDialog(c, { edit = null }) { vm.saveCustomer(it) { edit = null } } }
@@ -66,7 +67,7 @@ fun ExpensesScreen(vm: AppViewModel, nav: NavHostController) {
             it.details.contains(query, true) || it.account.contains(query, true)
     }
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Expenses") },
+        topBar = { TopAppBar(title = { ScreenTitle("Expenses") }, windowInsets = WindowInsets(0, 0, 0, 0),
             actions = { IconButton({ nav.navigate("invoice-finder/expenses") }) {
                 Icon(Icons.Default.FindInPage, "Expense Invoice Finder")
             } }) },
@@ -75,8 +76,10 @@ fun ExpensesScreen(vm: AppViewModel, nav: NavHostController) {
         } },
         contentWindowInsets = WindowInsets(0, 0, 0, 0)
     ) { inner ->
-        LazyColumn(Modifier.padding(inner).fillMaxSize(), contentPadding = PaddingValues(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyColumn(Modifier.padding(inner).fillMaxSize().testTag("expenses-list"),
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 88.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item { AccountingPeriodSelector(vm, Modifier.padding(vertical = 4.dp)) }
             item {
                 ElevatedCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -100,17 +103,28 @@ fun ExpensesScreen(vm: AppViewModel, nav: NavHostController) {
             items(rows, key = { it.id }) { expense ->
                 ElevatedCard(Modifier.fillMaxWidth(), onClick = { nav.navigate("expense/" + expense.id) }) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(expense.details, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                            Text(formatMoney(expense.grossPence), fontWeight = FontWeight.Bold)
-                        }
+                        ResponsiveTitleAmount(title = {
+                            Text(expense.details, fontWeight = FontWeight.SemiBold)
+                        }, amount = formatMoney(expense.grossPence))
                         Text(expense.supplier + " • " + displayDate(expense.expenseDateEpochDay) +
                             " • " + expense.account, style = MaterialTheme.typography.bodySmall)
                         Text("Net " + formatMoney(expense.netPence) + " • VAT " +
                             formatMoney(expense.vatPence) + " • " +
                             docs.count { it.expenseId == expense.id } + " invoice(s)",
                             style = MaterialTheme.typography.bodySmall)
-                        TextButton({ deleting = expense }) { Icon(Icons.Default.DeleteOutline, null); Text("Delete expense") }
+                        var actionsOpen by remember(expense.id) { mutableStateOf(false) }
+                        ResponsiveActions {
+                            TextButton({ nav.navigate("expense/" + expense.id) }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                                Icon(Icons.Default.Edit, null, Modifier.size(18.dp)); Text(" Edit")
+                            }
+                            Box {
+                                IconButton({ actionsOpen = true }) { Icon(Icons.Default.MoreVert, "Expense actions") }
+                                DropdownMenu(actionsOpen, { actionsOpen = false }) {
+                                    DropdownMenuItem(text = { Text("Delete expense") }, leadingIcon = { Icon(Icons.Default.DeleteOutline, null) },
+                                        onClick = { actionsOpen = false; deleting = expense })
+                                }
+                            }
+                        }
                     }
                 }
             }

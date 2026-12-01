@@ -17,6 +17,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -56,7 +59,7 @@ fun PurchaseSalesRootV3(workspace: BusinessWorkspace? = null) {
             snackbarHost = { SnackbarHost(snackbar) },
             contentWindowInsets = WindowInsets(0, 0, 0, 0)
         ) { outer ->
-            Box(Modifier.padding(outer).fillMaxSize()) { AppNavigationV3(nav, vm, app, selectedWorkspace.id) }
+            Box(Modifier.padding(outer).consumeWindowInsets(outer).fillMaxSize()) { AppNavigationV3(nav, vm, app, selectedWorkspace.id) }
         }
     }
 }
@@ -74,35 +77,70 @@ private val bottomItemsV3 = listOf(
 @Composable
 private fun AppNavigationV3(nav: NavHostController, vm: AppViewModel, app: PurchaseSalesApplication, businessId: String) {
     val currentRoute = nav.currentBackStackEntryFlow.collectAsState(initial = nav.currentBackStackEntry).value?.destination?.route
-    val showBottom = currentRoute in bottomItemsV3.map { it.route }
+    val showNavigation = currentRoute in bottomItemsV3.map { it.route }
+    val density = LocalDensity.current
+    val keyboardVisible = WindowInsets.ime.getBottom(density) > 0
+    fun navigateTo(item: BottomItemV3) {
+        nav.navigate(item.route) {
+            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
 
-    Scaffold(
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        topBar = {
-            if (showBottom) BusinessWorkspaceSelector(app, vm, businessId)
-        },
-        bottomBar = {
-            if (showBottom) {
-                NavigationBar(windowInsets = WindowInsets(0, 0, 0, 0)) {
-                    bottomItemsV3.forEach { item ->
-                        NavigationBarItem(
-                            selected = currentRoute == item.route,
-                            onClick = {
-                                nav.navigate(item.route) {
-                                    popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
-                            icon = { Icon(item.icon, item.label) },
-                            label = { Text(item.label) }
-                        )
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val useRail = maxWidth >= 600.dp
+        val compact = maxWidth < 480.dp || density.fontScale > 1.15f
+        val veryCompact = maxWidth < 360.dp || density.fontScale > 1.25f
+        fun displayLabel(item: BottomItemV3): String = when {
+            !compact && !useRail -> item.label
+            item.route == "purchases" -> if (veryCompact) "Buy" else "Purch."
+            item.route == "inventory" -> "Stock"
+            item.route == "expenses" && veryCompact -> "Costs"
+            else -> item.label
+        }
+        Scaffold(
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            topBar = { if (showNavigation) BusinessWorkspaceSelector(app, vm, businessId) },
+            bottomBar = {
+                if (showNavigation && !useRail && !keyboardVisible) {
+                    NavigationBar(Modifier.testTag("main-navigation"), windowInsets = WindowInsets(0, 0, 0, 0)) {
+                        bottomItemsV3.forEach { item ->
+                            NavigationBarItem(
+                                modifier = Modifier.testTag("nav-" + item.route),
+                                selected = currentRoute == item.route,
+                                onClick = { navigateTo(item) },
+                                icon = { Icon(item.icon, item.label) },
+                                label = { Text(displayLabel(item), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+                                alwaysShowLabel = true
+                            )
+                        }
                     }
                 }
             }
-        }
-    ) { padding ->
-        NavHost(nav, startDestination = "dashboard", modifier = Modifier.padding(padding)) {
+        ) { padding ->
+            Row(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize()) {
+                if (showNavigation && useRail && !keyboardVisible) {
+                    Surface(Modifier.width(88.dp).fillMaxHeight(), color = MaterialTheme.colorScheme.surfaceContainer) {
+                        Column(Modifier.fillMaxSize().testTag("main-navigation").verticalScroll(rememberScrollState()),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            bottomItemsV3.forEach { item ->
+                                NavigationRailItem(
+                                    modifier = Modifier.testTag("nav-" + item.route),
+                                    selected = currentRoute == item.route,
+                                    onClick = { navigateTo(item) },
+                                    icon = { Icon(item.icon, item.label) },
+                                    label = { Text(displayLabel(item), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+                                    alwaysShowLabel = true
+                                )
+                            }
+                        }
+                    }
+                }
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
+                    NavHost(nav, startDestination = "dashboard",
+                        modifier = Modifier.widthIn(max = 1000.dp).fillMaxSize()) {
             composable("dashboard") { DashboardScreenV3(vm, nav) }
             composable("purchases") { PurchasesScreenV3(vm, nav) }
             composable("purchase/new") { PurchaseOrderEditorV3(vm, nav, 0L) }
@@ -129,6 +167,9 @@ private fun AppNavigationV3(nav: NavHostController, vm: AppViewModel, app: Purch
                     it.arguments?.getString("id")?.toLongOrNull() ?: 0L)
             }
             composable("business") { BusinessScreen(vm, nav) }
+                    }
+                }
+            }
         }
     }
 }
@@ -138,22 +179,19 @@ private fun DashboardScreenV3(vm: AppViewModel, nav: NavHostController) {
     val summary by vm.summary.collectAsStateWithLifecycle()
     val orders by vm.purchaseOrders.collectAsStateWithLifecycle()
     val purchaseLines by vm.purchases.collectAsStateWithLifecycle()
-    val business by vm.business.collectAsStateWithLifecycle()
     val period by vm.selectedAccountingPeriod.collectAsStateWithLifecycle()
     val periodOrders = if (period == null) emptyList() else orders.filter { it.purchaseDateEpochDay in period!!.startEpochDay..period!!.endEpochDay }
     val pendingOrders = periodOrders.count { order ->
         purchaseOrderStatusV3(purchaseLines.filter { it.purchaseOrderId == order.id }) in PendingReceiptStatusesV3
     }
 
-    ScreenScaffold("Purchase & Sales") { inner ->
+    ScreenScaffold("Overview") { inner ->
         LazyColumn(
-            Modifier.padding(inner).padding(horizontal = 16.dp),
-            contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            Modifier.padding(inner).fillMaxSize().testTag("dashboard-list").padding(horizontal = 12.dp),
+            contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             item {
-                Text(business.businessName.ifBlank { "Business dashboard" }, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(6.dp))
                 AccountingPeriodSelector(vm)
             }
             item { ResponsiveMetricPair("Net sales", formatMoney(summary.salesNet), "Net profit", formatMoney(summary.netProfit)) }
@@ -173,7 +211,7 @@ private fun DashboardScreenV3(vm: AppViewModel, nav: NavHostController) {
             item { Text("Quick actions", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
             item {
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    if (maxWidth < 380.dp) {
+                    if (maxWidth < 300.dp || LocalDensity.current.fontScale > 1.2f) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button({ nav.navigate("purchase/new") }, Modifier.fillMaxWidth()) { Icon(Icons.Default.AddShoppingCart, null); Spacer(Modifier.width(6.dp)); Text("Purchase") }
                             Button({ nav.navigate("sale/new") }, Modifier.fillMaxWidth()) { Icon(Icons.Default.PointOfSale, null); Spacer(Modifier.width(6.dp)); Text("Sale") }
@@ -206,7 +244,7 @@ private fun DashboardScreenV3(vm: AppViewModel, nav: NavHostController) {
 @Composable
 private fun ResponsiveMetricPair(label1: String, value1: String, label2: String, value2: String) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        if (maxWidth < 380.dp) {
+        if (maxWidth < 320.dp || LocalDensity.current.fontScale > 1.15f) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 MetricCard(label1, value1, Modifier.fillMaxWidth())
                 MetricCard(label2, value2, Modifier.fillMaxWidth())
@@ -249,14 +287,18 @@ private fun PurchasesScreenV3(vm: AppViewModel, nav: NavHostController) {
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        topBar = { TopAppBar(title = { Text("Purchases") }, windowInsets = WindowInsets(0, 0, 0, 0)) },
+        topBar = { TopAppBar(title = { ScreenTitle("Purchases") }, windowInsets = WindowInsets(0, 0, 0, 0)) },
         floatingActionButton = { FloatingActionButton({ nav.navigate("purchase/new") }) { Icon(Icons.Default.Add, "New purchase") } }
     ) { inner ->
-        Column(Modifier.padding(inner)) {
-            AccountingPeriodSelector(vm, Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+        LazyColumn(Modifier.padding(inner).fillMaxSize().testTag("purchases-list"),
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 88.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item {
+              Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            AccountingPeriodSelector(vm, Modifier.padding(vertical = 4.dp))
             OutlinedButton(
                 onClick = { nav.navigate("invoice-finder") },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+                modifier = Modifier.fillMaxWidth()
             ) { Icon(Icons.Default.FindInPage, null); Text(" Invoice Finder") }
             ScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
                 Tab(tab == 0, { tab = 0 }, text = { Text("Pending receipts") })
@@ -270,7 +312,7 @@ private fun PurchasesScreenV3(vm: AppViewModel, nav: NavHostController) {
                 label = { Text("Filter by supplier, item or order") },
                 leadingIcon = { Icon(Icons.Default.Search, null) },
                 trailingIcon = { if (query.isNotBlank()) IconButton({ query = "" }) { Icon(Icons.Default.Close, "Clear filter") } },
-                modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 singleLine = true
             )
             Text(
@@ -281,16 +323,16 @@ private fun PurchasesScreenV3(vm: AppViewModel, nav: NavHostController) {
                     else -> "Showing ${filtered.size} of ${rows.size} total order${if (rows.size == 1) "" else "s"}"
                 },
                 style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
             )
-            if (filtered.isEmpty()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { EmptyState("No purchase orders in this accounting period match this view") }
-            } else {
-                LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(filtered, key = { it.first.id }) { (order, lines) -> PurchaseOrderCardV3(order, lines, nav, vm) }
-                    item { Spacer(Modifier.height(70.dp)) }
+              }
+            }
+            if (filtered.isEmpty()) item {
+                Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
+                    EmptyState("No purchase orders in this accounting period match this view")
                 }
             }
+            items(filtered, key = { it.first.id }) { (order, lines) -> PurchaseOrderCardV3(order, lines, nav, vm) }
         }
     }
 }
@@ -320,7 +362,6 @@ private fun PurchaseOrderCardV3(order: PurchaseOrderEntity, lines: List<Purchase
                     Text(order.supplier, fontWeight = FontWeight.SemiBold)
                     Text(buildString { append(displayDate(order.purchaseDateEpochDay)); if (order.orderNumber.isNotBlank()) append(" • ${order.orderNumber}") }, style = MaterialTheme.typography.bodySmall)
                 }
-                AssistChip(onClick = {}, label = { Text(status.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }) })
                 Box {
                     IconButton(onClick = { menuExpanded = true }) {
                         Icon(Icons.Default.MoreVert, contentDescription = "Purchase order actions")
@@ -347,6 +388,8 @@ private fun PurchaseOrderCardV3(order: PurchaseOrderEntity, lines: List<Purchase
                     }
                 }
             }
+            Text(status.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() },
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             Text(itemText)
             Text("${lines.size} item line${if (lines.size == 1) "" else "s"} • Qty $totalQty • ${formatMoney(totalGross)} • ${VatTypes.label(order.vatType)}", style = MaterialTheme.typography.bodySmall)
             if (order.deliveryGrossPence > 0) Text("Includes delivery ${formatMoney(order.deliveryGrossPence)} (non-inventory)", style = MaterialTheme.typography.bodySmall)
@@ -643,7 +686,7 @@ private fun PurchaseLineCardV3(index: Int, form: PurchaseLineFormV3, vatType: St
             if (form.partialRefund) {
                 Text("Enter the refund exactly as credited. Net and VAT are separate because a supplier may refund net only with £0 VAT. Stock quantity is not reduced.", style = MaterialTheme.typography.bodySmall)
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    if (maxWidth < 340.dp) {
+                    if (maxWidth < 340.dp || LocalDensity.current.fontScale > 1.15f) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             DecimalFieldV3("Refund net £", form.refundNet, Modifier.fillMaxWidth()) { onChange(form.copy(refundNet = it)) }
                             DecimalFieldV3("Refund VAT £", form.refundVat, Modifier.fillMaxWidth()) { onChange(form.copy(refundVat = it)) }
@@ -658,7 +701,7 @@ private fun PurchaseLineCardV3(index: Int, form: PurchaseLineFormV3, vatType: St
                 Text("Total partial refund ${formatMoney(refundNet + refundVat)} • Net ${formatMoney(refundNet)} • VAT ${formatMoney(refundVat)}${if (vatType == VatTypes.REVERSE && refundNet > 0) " • reverse VAT adjustment ${formatMoney(breakdownFromGross(refundNet, VatTypes.REVERSE).reverseVatPence)}" else ""}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
             } else {
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    if (maxWidth < 340.dp) {
+                    if (maxWidth < 340.dp || LocalDensity.current.fontScale > 1.15f) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             DecimalFieldV3("Refund expected £", form.refundExpected, Modifier.fillMaxWidth()) { onChange(form.copy(refundExpected = it)) }
                             DecimalFieldV3("Refund received £", form.refundReceived, Modifier.fillMaxWidth()) { onChange(form.copy(refundReceived = it)) }
@@ -678,7 +721,7 @@ private fun PurchaseLineCardV3(index: Int, form: PurchaseLineFormV3, vatType: St
 @Composable
 private fun ResponsiveMoneyQuantityFields(form: PurchaseLineFormV3, onChange: (PurchaseLineFormV3) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        if (maxWidth < 340.dp) {
+        if (maxWidth < 340.dp || LocalDensity.current.fontScale > 1.15f) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 NumberFieldV3("Quantity", form.quantity, Modifier.fillMaxWidth()) { onChange(form.copy(quantity = it)) }
                 DecimalFieldV3("Unit gross £", form.gross, Modifier.fillMaxWidth()) { onChange(form.copy(gross = it)) }
@@ -695,7 +738,7 @@ private fun ResponsiveMoneyQuantityFields(form: PurchaseLineFormV3, onChange: (P
 @Composable
 private fun ResponsiveTrackingFields(form: PurchaseLineFormV3, onChange: (PurchaseLineFormV3) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        if (maxWidth < 390.dp) {
+        if (maxWidth < 390.dp || LocalDensity.current.fontScale > 1.15f) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 NumberFieldV3("Received", form.received, Modifier.fillMaxWidth()) { onChange(form.copy(received = it)) }
                 NumberFieldV3("Cancelled", form.cancelled, Modifier.fillMaxWidth()) { onChange(form.copy(cancelled = it)) }

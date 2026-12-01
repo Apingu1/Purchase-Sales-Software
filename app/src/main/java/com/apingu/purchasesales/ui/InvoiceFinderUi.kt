@@ -82,12 +82,14 @@ fun InvoiceFinderScreen(vm: AppViewModel, nav: NavHostController) {
         picker.launch(arrayOf("application/pdf", "image/png", "image/jpeg"))
     }
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Invoice Finder") },
+        topBar = { TopAppBar(title = { ScreenTitle("Invoice Finder") }, windowInsets = WindowInsets(0, 0, 0, 0),
             navigationIcon = { IconButton({ nav.popBackStack() }) { Icon(Icons.Default.ArrowBack, "Back") } }) },
         contentWindowInsets = WindowInsets(0, 0, 0, 0)
     ) { insets ->
         Column(Modifier.padding(insets).fillMaxSize()) {
-            ElevatedCard(Modifier.fillMaxWidth().padding(12.dp)) {
+            val finderHeader: @Composable () -> Unit = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            ElevatedCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("Purchase invoice centre", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
@@ -120,24 +122,27 @@ fun InvoiceFinderScreen(vm: AppViewModel, nav: NavHostController) {
             }
             OutlinedTextField(
                 value = query, onValueChange = { query = it },
-                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                 label = { Text("Search supplier, order or email") },
                 leadingIcon = { Icon(Icons.Default.Search, null) },
                 trailingIcon = { if (query.isNotBlank()) IconButton({ query = "" }) { Icon(Icons.Default.Close, "Clear") } },
                 singleLine = true
             )
+                }
+            }
             when (tab) {
                 0 -> {
                     val filtered = suggestionsForEligible.filter { c ->
                         (orderMap[c.purchaseOrderId]?.let(::matches) == true) ||
                             c.originalFileName.contains(query, true) || c.accountEmail.contains(query, true)
                     }
-                    if (filtered.isEmpty()) FinderEmpty("Nothing awaiting review",
-                        "Invoices discovered by mailbox scans will appear here after email integration.")
-                    else LazyColumn(
+                    LazyColumn(
                         Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        item { finderHeader() }
+                        if (filtered.isEmpty()) item { FinderEmpty("Nothing awaiting review",
+                        "Invoices discovered by mailbox scans will appear here after email integration.") }
                         items(filtered, key = { it.id }) { c ->
                             val staged = InvoiceCandidateCache.previewFile(vm.storageContext, c.id)
                             ElevatedCard(Modifier.fillMaxWidth()) {
@@ -155,7 +160,7 @@ fun InvoiceFinderScreen(vm: AppViewModel, nav: NavHostController) {
                                         Text("Attachment not yet fetched. Preview and approval become available after the email connector retrieves the file.",
                                             style = MaterialTheme.typography.bodySmall)
                                     } else {
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        ResponsiveActions {
                                             Button({ candidatePreview = staged.absolutePath to c.originalFileName }) {
                                                 Icon(Icons.Default.Visibility, null); Text(" Preview")
                                             }
@@ -164,7 +169,7 @@ fun InvoiceFinderScreen(vm: AppViewModel, nav: NavHostController) {
                                             }
                                         }
                                     }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    ResponsiveActions {
                                         OutlinedButton({ nav.navigate("purchase/" + c.purchaseOrderId) }) { Text("Open purchase") }
                                         OutlinedButton({ reject = c }) { Text("Reject match") }
                                     }
@@ -175,9 +180,10 @@ fun InvoiceFinderScreen(vm: AppViewModel, nav: NavHostController) {
                 }
                 1 -> {
                     val filtered = approved.filter(::matches)
-                    if (filtered.isEmpty()) FinderEmpty("No approved invoices", "Attach an invoice to a purchase to see it here.")
-                    else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp),
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        item { finderHeader() }
+                        if (filtered.isEmpty()) item { FinderEmpty("No approved invoices", "Attach an invoice to a purchase to see it here.") }
                         items(filtered, key = { it.id }) { order ->
                             val inv = grouped[order.id].orEmpty()
                             FinderOrderCard(order, inv.size.toString() + " approved invoice(s)", "Approved",
@@ -195,9 +201,10 @@ fun InvoiceFinderScreen(vm: AppViewModel, nav: NavHostController) {
                 }
                 2 -> {
                     val filtered = missing.filter(::matches)
-                    if (filtered.isEmpty()) FinderEmpty("No missing invoices", "All purchases have an approved invoice.")
-                    else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp),
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        item { finderHeader() }
+                        if (filtered.isEmpty()) item { FinderEmpty("No missing invoices", "All purchases have an approved invoice.") }
                         items(filtered, key = { it.id }) { order ->
                             val label = when {
                                 suggestions.any { it.purchaseOrderId == order.id } -> "Awaiting review"
@@ -212,10 +219,11 @@ fun InvoiceFinderScreen(vm: AppViewModel, nav: NavHostController) {
                 }
                 else -> {
                     val filtered = waived.filter(::matches)
-                    if (filtered.isEmpty()) FinderEmpty("No waived invoices",
-                        "Waived purchases remain eligible for future invoice searches.")
-                    else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp),
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        item { finderHeader() }
+                        if (filtered.isEmpty()) item { FinderEmpty("No waived invoices",
+                        "Waived purchases remain eligible for future invoice searches.") }
                         items(filtered, key = { it.id }) { order ->
                             FinderOrderCard(order, "Still included in future Invoice Finder searches", "Waived",
                                 { nav.navigate("purchase/" + order.id) }, { addInvoice(order.id) },
@@ -264,7 +272,7 @@ private fun FinderOrderCard(
                     color = MaterialTheme.colorScheme.primary)
             }
             Text(detail, style = MaterialTheme.typography.bodySmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ResponsiveActions {
                 OutlinedButton(open) { Text(if (status == "Missing") "Open purchase" else "Manage") }
                 Button(add) { Icon(Icons.Default.AttachFile, null, Modifier.size(16.dp)); Text(" Add invoice") }
             }
@@ -313,7 +321,7 @@ fun InvoicePurchaseDetailScreen(vm: AppViewModel, nav: NavHostController, orderI
                         Text(doc.displayName(order), fontWeight = FontWeight.SemiBold)
                         Text("Original: " + doc.originalFileName.ifBlank { File(doc.filePath).name },
                             style = MaterialTheme.typography.bodySmall)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ResponsiveActions {
                             Button({ preview = doc }) {
                                 Icon(Icons.Default.Visibility, null, Modifier.size(18.dp)); Text(" Preview")
                             }

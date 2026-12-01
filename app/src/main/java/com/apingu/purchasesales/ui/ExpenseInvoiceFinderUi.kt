@@ -66,14 +66,16 @@ fun ExpenseInvoiceFinderScreen(vm: AppViewModel, nav: NavHostController) {
         expense.accountUsername.contains(query, true)
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Expense Invoice Finder") },
+        topBar = { TopAppBar(title = { ScreenTitle("Expense Invoice Finder") }, windowInsets = WindowInsets(0, 0, 0, 0),
             navigationIcon = { IconButton({ nav.popBackStack() }) {
                 Icon(Icons.Default.ArrowBack, "Back to purchase invoices")
             } }) },
         contentWindowInsets = WindowInsets(0, 0, 0, 0)
     ) { inner ->
         Column(Modifier.padding(inner).fillMaxSize()) {
-            ElevatedCard(Modifier.fillMaxWidth().padding(12.dp)) {
+            val finderHeader: @Composable () -> Unit = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            ElevatedCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Expense invoices & receipts", fontWeight = FontWeight.SemiBold)
                     AccountingPeriodSelector(vm)
@@ -98,9 +100,11 @@ fun ExpenseInvoiceFinderScreen(vm: AppViewModel, nav: NavHostController) {
                 Tab(tab == 2, { tab = 2 }, text = { Text("Missing (" + missing.size + ")") })
                 Tab(tab == 3, { tab = 3 }, text = { Text("Waived (" + waived.size + ")") })
             }
-            OutlinedTextField(query, { query = it }, modifier = Modifier.fillMaxWidth().padding(12.dp),
+            OutlinedTextField(query, { query = it }, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                 label = { Text("Search expenses") }, singleLine = true,
                 leadingIcon = { Icon(Icons.Default.Search, null) })
+                }
+            }
             when (tab) {
                 0 -> {
                     val rows = pending.filter { candidate ->
@@ -108,9 +112,10 @@ fun ExpenseInvoiceFinderScreen(vm: AppViewModel, nav: NavHostController) {
                         expense?.let(::matches) == true ||
                             candidate.originalFileName.contains(query, true)
                     }
-                    if (rows.isEmpty()) ExpenseFinderEmpty("No expenses awaiting invoice approval")
-                    else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp),
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        item { finderHeader() }
+                        if (rows.isEmpty()) item { ExpenseFinderEmpty("No expenses awaiting invoice approval") }
                         items(rows, key = { it.id }) { candidate ->
                             val expense = expenses.firstOrNull { it.id == candidate.expenseId }
                             val cache = InvoiceCandidateCache.previewFile(vm.storageContext, -candidate.id)
@@ -124,7 +129,7 @@ fun ExpenseInvoiceFinderScreen(vm: AppViewModel, nav: NavHostController) {
                                     Text(candidate.originalFileName)
                                     Text("Mailbox: " + candidate.accountEmail,
                                         style = MaterialTheme.typography.bodySmall)
-                                    if (cache != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (cache != null) ResponsiveActions {
                                         OutlinedButton({ preview = cache.absolutePath to candidate.originalFileName }) {
                                             Text("Preview")
                                         }
@@ -143,9 +148,10 @@ fun ExpenseInvoiceFinderScreen(vm: AppViewModel, nav: NavHostController) {
                         2 -> missing
                         else -> waived
                     }.filter(::matches)
-                    if (list.isEmpty()) ExpenseFinderEmpty("No expenses in this category")
-                    else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp),
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        item { finderHeader() }
+                        if (list.isEmpty()) item { ExpenseFinderEmpty("No expenses in this category") }
                         items(list, key = { it.id }) { expense ->
                             ElevatedCard(Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -156,7 +162,7 @@ fun ExpenseInvoiceFinderScreen(vm: AppViewModel, nav: NavHostController) {
                                     Text(displayDate(expense.expenseDateEpochDay) + " · " + expense.details +
                                         " · " + expense.orderNumber.ifBlank { "No reference" },
                                         style = MaterialTheme.typography.bodySmall)
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    ResponsiveActions {
                                         OutlinedButton({ nav.navigate("expense/" + expense.id) }) { Text("Open expense") }
                                         Button({ addInvoice(expense.id) }) { Text("Add invoice") }
                                     }

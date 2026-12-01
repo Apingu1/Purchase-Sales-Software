@@ -133,7 +133,7 @@ private fun DashboardScreen(vm: AppViewModel, nav: NavHostController) {
 
 @Composable
 fun MetricCard(label: String, value: String, modifier: Modifier = Modifier) {
-    ElevatedCard(modifier) { Column(Modifier.padding(16.dp)) { Text(label, style = MaterialTheme.typography.labelMedium); Spacer(Modifier.height(4.dp)); Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) } }
+    ElevatedCard(modifier) { Column(Modifier.padding(12.dp)) { Text(label, style = MaterialTheme.typography.labelMedium); Spacer(Modifier.height(4.dp)); Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) } }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -249,7 +249,12 @@ private fun InventoryScreen(vm: AppViewModel) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScreenScaffold(title: String, onBack: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}, content: @Composable (PaddingValues) -> Unit) {
-    Scaffold(topBar = { TopAppBar(title = { Text(title) }, navigationIcon = { if (onBack != null) IconButton(onBack) { Icon(Icons.Default.ArrowBack, "Back") } }, actions = actions) }, content = content)
+    Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = { TopAppBar(title = { ScreenTitle(title) }, navigationIcon = { if (onBack != null) IconButton(onBack) { Icon(Icons.Default.ArrowBack, "Back") } },
+            actions = actions, windowInsets = WindowInsets(0, 0, 0, 0)) },
+        content = content
+    )
 }
 
 @Composable
