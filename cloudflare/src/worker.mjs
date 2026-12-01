@@ -103,8 +103,17 @@ async function handle(req,env){
    if(rows.results.length!==part.length||rows.results.some(o=>o.bytes!==checked.hashes.get(o.sha256)))fail(409,"Backup has missing objects");
   }
   const revision=b.expectedRevision+1;
-  const r=await db.prepare(`INSERT OR IGNORE INTO cloud_backups(uid,revision,backup_id,device_epoch,manifest) SELECT uid,?,?,device_epoch,? FROM cloud_accounts WHERE uid=? AND enabled=1 AND active_device=? AND device_epoch=? AND COALESCE((SELECT MAX(revision) FROM cloud_backups WHERE uid=?),0)=?`).bind(revision,b.backupId,manifest,uid,device,epoch,uid,b.expectedRevision).run();
-  if(changes(r)!==1)fail(409,"Revision or device changed; do not overwrite");
+  // The insert also fires triggers that maintain reference rows and retention.
+  // D1 metadata is not a reliable assertion that exactly one backup was inserted.
+  // RETURNING reports the top-level inserted row, independently of trigger writes.
+  const inserted=await db.prepare(`INSERT OR IGNORE INTO cloud_backups(uid,revision,backup_id,device_epoch,manifest) SELECT uid,?,?,device_epoch,? FROM cloud_accounts WHERE uid=? AND enabled=1 AND active_device=? AND device_epoch=? AND COALESCE((SELECT MAX(revision) FROM cloud_backups WHERE uid=?),0)=? RETURNING revision,backup_id`).bind(revision,b.backupId,manifest,uid,device,epoch,uid,b.expectedRevision).first();
+  if(!inserted){
+   // A concurrent retry of the identical operation is safe; never accept another backup.
+   const committed=await db.prepare("SELECT revision,manifest FROM cloud_backups WHERE uid=? AND backup_id=?").bind(uid,b.backupId).first();
+   if(committed && committed.revision===revision && committed.manifest===manifest)return json({revision,idempotent:true});
+   fail(409,"Revision or device changed; do not overwrite");
+  }
+  if(inserted.revision!==revision||inserted.backup_id!==b.backupId)fail(503,"Backup publication could not be verified");
   return json({revision},201);
  }
  fail(404,"Not found");

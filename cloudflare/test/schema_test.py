@@ -20,6 +20,23 @@ class BackupSchemaTests(unittest.TestCase):
           WHERE uid=? AND enabled=1 AND active_device=? AND device_epoch=?
           AND COALESCE((SELECT MAX(revision) FROM cloud_backups WHERE uid=?),0)=?""",
           (n,f"backup-{n}",self.m,created,uid,device,epoch,uid,n-1)).rowcount
+    def test_returning_distinguishes_trigger_writes_from_revision_conflict(self):
+        self.object("alice")
+        query="""INSERT OR IGNORE INTO cloud_backups(uid,revision,backup_id,device_epoch,manifest)
+          SELECT uid,?,?,device_epoch,? FROM cloud_accounts
+          WHERE uid=? AND enabled=1 AND active_device=? AND device_epoch=?
+          AND COALESCE((SELECT MAX(revision) FROM cloud_backups WHERE uid=?),0)=?
+          RETURNING revision,backup_id"""
+        args=(1,"returning-backup-1",self.m,"alice","old-device",1,"alice",0)
+        before=self.db.total_changes
+        self.assertEqual(self.db.execute(query,args).fetchall(),[(1,"returning-backup-1")])
+        self.assertGreater(self.db.total_changes-before,1)  # trigger writes included
+        self.assertEqual(self.db.execute("SELECT count(*) FROM cloud_backup_objects").fetchone()[0],1)
+        self.assertEqual(self.db.execute(query,(1,"different-backup",self.m,"alice","old-device",1,"alice",0)).fetchall(),[])
+        self.db.execute("UPDATE cloud_accounts SET active_device='new-device',device_epoch=2 WHERE uid='alice'")
+        self.assertEqual(self.db.execute(query,(2,"stale-device-backup",self.m,"alice","old-device",1,"alice",1)).fetchall(),[])
+        self.assertEqual(self.db.execute(query,(2,"current-device-backup",self.m,"alice","new-device",2,"alice",1)).fetchall(),[(2,"current-device-backup")])
+        self.assertEqual(self.db.execute("SELECT revision FROM cloud_backups ORDER BY revision").fetchall(),[(1,),(2,)])
     def test_cross_account_and_missing_objects(self):
         self.object("alice")
         self.assertEqual(self.publish("alice",1),1)
