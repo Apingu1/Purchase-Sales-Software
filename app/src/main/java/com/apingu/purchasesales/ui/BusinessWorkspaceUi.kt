@@ -12,6 +12,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.apingu.purchasesales.PurchaseSalesApplication
+import com.apingu.purchasesales.BuildConfig
+import com.apingu.purchasesales.cloud.CloudMutationGate
+import com.apingu.purchasesales.cloud.CloudBackupStatusDialog
 import kotlinx.coroutines.launch
 
 @Composable
@@ -37,6 +40,9 @@ fun BusinessWorkspaceSelector(app: PurchaseSalesApplication, vm: AppViewModel, i
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var archive by remember { mutableStateOf(false) }
+    var cloud by remember { mutableStateOf(false) }
+    var archivedMenu by remember { mutableStateOf(false) }
+    var archivedNames by remember { mutableStateOf(emptyMap<String,String>()) }
     LaunchedEffect(menu, available) {
         if (menu) names = runCatching { app.workspaces.names() }.getOrElse { emptyMap() }
     }
@@ -45,7 +51,7 @@ fun BusinessWorkspaceSelector(app: PurchaseSalesApplication, vm: AppViewModel, i
         busy = true
         error = ""
         scope.launch {
-            try { block() } catch (e: Exception) { error = e.message ?: "Unable to change business" }
+            try { CloudMutationGate.mutate(app) { block() } } catch (e: Exception) { error = e.message ?: "Unable to change business" }
             finally { busy = false }
         }
     }
@@ -75,11 +81,31 @@ fun BusinessWorkspaceSelector(app: PurchaseSalesApplication, vm: AppViewModel, i
                         onClick = { menu = false; name = ""; add = true })
                     if (available.size > 1) DropdownMenuItem(text = { Text("Archive current business") },
                         onClick = { menu = false; archive = true })
+                    DropdownMenuItem(text = { Text("Archived businesses") }, onClick = {
+                        menu=false; archivedMenu=true
+                        scope.launch {
+                            archivedNames=app.workspaces.archivedIds().associateWith {
+                                app.workspaces.workspace(it).database.dao().getBusiness()?.businessName.orEmpty().ifBlank { "Archived business" }
+                            }
+                        }
+                    })
+                    if (BuildConfig.CLOUD_BACKUP_ENABLED) DropdownMenuItem(text = { Text("Cloud backup & account") },
+                        leadingIcon = { Icon(Icons.Default.Cloud, null) },
+                        onClick = { menu = false; cloud = true })
                 }
             }
             if (busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
         }
     }
+    if(cloud) CloudBackupStatusDialog(app) { cloud=false }
+    if(archivedMenu) AlertDialog(onDismissRequest={archivedMenu=false},title={Text("Archived businesses")},text={
+        Column {
+            if(archivedNames.isEmpty())Text("No archived businesses")
+            archivedNames.forEach { (archivedId,label) ->
+                TextButton(onClick={perform { app.workspaces.unarchive(archivedId);archivedMenu=false }}) { Text("Restore $label") }
+            }
+        }
+    },confirmButton={TextButton({archivedMenu=false}){Text("Close")}})
     if (error.isNotBlank()) AlertDialog(onDismissRequest = { error = "" }, title = { Text("Business settings") },
         text = { Text(error) }, confirmButton = { TextButton({ error = "" }) { Text("OK") } })
     if (add) AlertDialog(onDismissRequest = { if (!busy) add = false }, title = { Text("Add new business") },

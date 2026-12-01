@@ -87,6 +87,7 @@ jobs:
         if: steps.project.outputs.present == 'true'
         env:
           PURCHASE_SALES_MS_CLIENT_ID: ${{ secrets.PURCHASE_SALES_MS_CLIENT_ID }}
+          PURCHASE_SALES_CLOUD_DEV: ${{ github.ref_name == 'feature/cloud-backup-business-authentication' }}
         run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
 
       - name: Verify persistent APK signature

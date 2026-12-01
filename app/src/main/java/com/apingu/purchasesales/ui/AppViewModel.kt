@@ -9,6 +9,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.apingu.purchasesales.PurchaseSalesApplication
 import com.apingu.purchasesales.data.*
+import com.apingu.purchasesales.cloud.CloudMutationGate
 import com.apingu.purchasesales.util.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -50,7 +51,7 @@ class AppViewModel(app: Application, private val repo: AppRepository, private va
                     com.apingu.purchasesales.mail.GmailImapCredentials.save(context, email, password)
                 }
                 try {
-                    saveConnectedMailbox(email, "GMAIL_IMAP")
+                    CloudMutationGate.mutate(context) { saveConnectedMailbox(email, "GMAIL_IMAP") }
                 } catch (ex: Exception) {
                     com.apingu.purchasesales.mail.GmailImapCredentials.remove(context, email)
                     throw ex
@@ -113,9 +114,11 @@ class AppViewModel(app: Application, private val repo: AppRepository, private va
             _finderRunning.value = true
             _finderProgress.value = "Searching eligible connected purchasing mailboxes..."
             try {
-                val result = com.apingu.purchasesales.mail.InvoiceEmailFinder(
-                    context, workspace.database, workspace.sharedDatabase
-                ).scan()
+                val result = CloudMutationGate.mutate(context) {
+                    com.apingu.purchasesales.mail.InvoiceEmailFinder(
+                        context, workspace.database, workspace.sharedDatabase
+                    ).scan()
+                }
                 val summary = "Checked " + result.purchasesChecked + " purchases • " +
                     result.newCandidates + " new invoice(s) • " + result.skippedPurchases + " skipped"
                 val detail = if (result.errors.isEmpty()) "" else
@@ -170,7 +173,7 @@ class AppViewModel(app: Application, private val repo: AppRepository, private va
     val message: StateFlow<String?> = _message.asStateFlow()
     fun clearMessage() { _message.value = null }
 
-    init { viewModelScope.launch { repo.ensureBusinessDefaults() } }
+    init { viewModelScope.launch { CloudMutationGate.mutate(context) { repo.ensureBusinessDefaults() } } }
 
     fun saveBusiness(value: BusinessEntity, onSuccess: () -> Unit = {}) = action("Business details saved", onSuccess) { repo.saveBusiness(value) }
     fun saveAccountingPeriod(value: AccountingPeriodEntity, onSuccess: () -> Unit = {}) = action("Accounting period saved", onSuccess) { repo.saveAccountingPeriod(value) }
@@ -229,7 +232,7 @@ class AppViewModel(app: Application, private val repo: AppRepository, private va
             var errors = 0
             var lastError = ""
             uris.distinct().forEach { uri ->
-                runCatching { repo.attachAdditionalPurchaseInvoice(orderId, uri) }
+                runCatching { CloudMutationGate.mutate(context) { repo.attachAdditionalPurchaseInvoice(orderId, uri) } }
                     .onSuccess { added++ }
                     .onFailure { errors++; lastError = it.message ?: "Attachment could not be added" }
             }
@@ -294,7 +297,7 @@ class AppViewModel(app: Application, private val repo: AppRepository, private va
         onSuccess: () -> Unit
     ) {
         viewModelScope.launch {
-            runCatching {
+            runCatching { CloudMutationGate.mutate(context) {
                 val oldLineIds = if (value.id > 0) dao.getSaleLinesForSale(value.id).map { it.id } else emptyList()
                 val saleId = repo.saveSale(value)
                 oldLineIds.forEach { ImeiAssignmentStore.clear(context, it) }
@@ -302,7 +305,7 @@ class AppViewModel(app: Application, private val repo: AppRepository, private va
                 refreshTraceableInvoice(saleId)
                 repo.enqueueSync()
                 saleId
-            }.onSuccess {
+            } }.onSuccess {
                 _message.value = "Invoice generated"
                 onSuccess()
             }.onFailure {
@@ -622,7 +625,7 @@ class AppViewModel(app: Application, private val repo: AppRepository, private va
 
     private fun action(success: String, onSuccess: () -> Unit = {}, block: suspend () -> Any?) {
         viewModelScope.launch {
-            runCatching { block() }
+            runCatching { CloudMutationGate.mutate(context) { block() } }
                 .onSuccess { _message.value = success; onSuccess() }
                 .onFailure { _message.value = it.message ?: "Something went wrong" }
         }

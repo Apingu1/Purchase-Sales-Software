@@ -8,6 +8,7 @@ import androidx.activity.enableEdgeToEdge
 import com.apingu.purchasesales.data.BusinessWorkspaces
 import com.apingu.purchasesales.data.LEGACY_BUSINESS
 import com.apingu.purchasesales.ui.BusinessWorkspaceHost
+import com.apingu.purchasesales.cloud.CloudAccountGate
 
 class PurchaseSalesApplication : Application() {
     val workspaces by lazy { BusinessWorkspaces(this) }
@@ -21,6 +22,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val app = application as PurchaseSalesApplication
-        setContent { BusinessWorkspaceHost(app) }
+        setContent {
+            if (BuildConfig.CLOUD_BACKUP_ENABLED) CloudAccountGate(app) { BusinessWorkspaceHost(app) }
+            else BusinessWorkspaceHost(app)
+        }
     }
 }

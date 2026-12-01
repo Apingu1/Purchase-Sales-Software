@@ -108,6 +108,12 @@ class BusinessWorkspaces(private val context: Context) {
         _active.value = id
     }
 
+    suspend fun unarchive(id: String) = mutex.withLock {
+        require(id in archived() && id in ids()) { "Archived business not found" }
+        withContext(Dispatchers.IO) { check(prefs.edit().putStringSet("archived",archived()-id).commit()) }
+        _available.value=ids().filter { it !in archived() }.sortedBy { it != LEGACY_BUSINESS }
+    }
+
     suspend fun archive(id: String) = mutex.withLock {
         require(id in available.value && available.value.size > 1) { "Keep at least one business active" }
         val remaining = available.value.filter { it != id }

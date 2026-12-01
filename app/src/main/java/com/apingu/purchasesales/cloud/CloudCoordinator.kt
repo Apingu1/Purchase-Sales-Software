@@ -16,6 +16,9 @@ import java.util.UUID
 /** Serialize capture against app-level mutations; only immutable staged files are transferred. */
 object CloudMutationGate {
     val mutex = Mutex()
+    suspend fun <T> mutate(context: Context,block: suspend () -> T): T = mutex.withLock {
+        try { block() } finally { runCatching { CloudBackupWorker.changed(context) } }
+    }
 }
 class CloudState(context: Context) {
     private val prefs=context.getSharedPreferences("cloud_backup_state",Context.MODE_PRIVATE)
@@ -40,12 +43,15 @@ class CloudState(context: Context) {
     }
     fun markReady() { check(prefs.edit().putBoolean("ready",true).commit()) }
     fun setStatus(value: String) { prefs.edit().putString("status",value).apply() }
-    @Synchronized fun markDirty() { check(prefs.edit().putLong("dirty",dirty+1).commit()) }
+    private companion object { val dirtyLock=Any() }
+    fun markDirty() { synchronized(dirtyLock) { check(prefs.edit().putLong("dirty",dirty+1).commit()) } }
     fun pending(id: String,version: Long) { check(prefs.edit().putString("pendingId",id).putLong("pendingDirty",version).commit()) }
-    fun complete(revision: Long,version: Long) {
-        check(prefs.edit().putLong("revision",revision).putLong("synced",version)
+    fun complete(revision: Long,version: Long,initial: Boolean=false) {
+        val edit=prefs.edit().putLong("revision",revision).putLong("synced",version)
             .putLong("lastSuccess",System.currentTimeMillis()).remove("pendingId").remove("pendingDirty")
-            .putString("status","Up to date").commit())
+            .putString("status",if(dirty>version) "Changes awaiting backup" else "Up to date")
+        if(initial)edit.putBoolean("ready",true)
+        check(edit.commit())
     }
 }
 
@@ -74,7 +80,7 @@ object CloudCoordinator {
             // A lost HTTP response after publishing the initial migration must not cause overwrite.
             val latest=api.latest()
             if(latest.optString("backupId")==state.pendingId && remoteActive==deviceId){
-                state.complete(remoteRevision,state.pendingDirty);state.markReady();return@withLock
+                state.complete(remoteRevision,state.pendingDirty,initial=true);return@withLock
             }
         }
         if(remoteRevision>0){
@@ -92,15 +98,14 @@ object CloudCoordinator {
             state.bind(user.uid,device,remoteRevision)
             CloudMutationGate.mutex.withLock {
                 withContext(Dispatchers.IO){SnapshotRestore.install(app,stage,user.uid,remoteRevision)}
-                state.complete(remoteRevision,state.dirty);state.markReady()
+                state.complete(remoteRevision,state.dirty,initial=true)
                 withContext(Dispatchers.IO){journal.delete();stage.deleteRecursively()}
             }
         } else {
             val device=api.claim(deviceId,0,takeover)
             state.bind(user.uid,device,0)
             state.markDirty()
-            syncLocked(app,state,api,device)
-            state.markReady()
+            syncLocked(app,state,api,device,initial=true)
         }
     }
 
@@ -113,7 +118,7 @@ object CloudCoordinator {
         syncLocked(app,state,CloudApi(user.uid),CloudDevice(state.deviceId(),state.epoch))
     }
 
-    private suspend fun syncLocked(app: PurchaseSalesApplication,state: CloudState,api: CloudApi,device: CloudDevice) {
+    private suspend fun syncLocked(app: PurchaseSalesApplication,state: CloudState,api: CloudApi,device: CloudDevice,initial: Boolean=false) {
         state.setStatus("Backing up")
         val root=File(app.noBackupFilesDir,"cloud-capture-"+UUID.randomUUID()).apply{mkdirs()}
         try {
@@ -135,7 +140,7 @@ object CloudCoordinator {
                 val latest=api.latest()
                 require(latest.getLong("revision")==revision)
                 if(latest.getJSONObject("manifest").toString()==manifest.json.toString()){
-                    state.complete(revision,version);return
+                    state.complete(revision,version,initial);return
                 }
             }
             withContext(Dispatchers.IO){BackupFiles.upload(api,manifest,device)}
@@ -144,7 +149,7 @@ object CloudCoordinator {
             revision=api.publish(backupId,revision,manifest.json,device)
             val verified=api.latest()
             require(verified.getLong("revision")==revision&&verified.optString("backupId")==backupId) { "Backup publication could not be verified" }
-            state.complete(revision,version)
+            state.complete(revision,version,initial)
         } catch(e:Exception){
             state.setStatus(e.message?.take(200) ?: "Backup failed; local data retained")
             throw e

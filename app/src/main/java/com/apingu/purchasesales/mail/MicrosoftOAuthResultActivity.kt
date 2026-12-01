@@ -22,6 +22,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.apingu.purchasesales.MainActivity
 import com.apingu.purchasesales.PurchaseSalesApplication
+import com.apingu.purchasesales.cloud.CloudMutationGate
 import com.apingu.purchasesales.data.EmailAccountEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -131,8 +132,10 @@ internal class MicrosoftOAuthResultModel(app: Application) : AndroidViewModel(ap
                         id = existing?.id ?: 0, emailAddress = address, provider = provider,
                         displayName = address, isEnabled = true, connectionState = "CONNECTED"
                     )
-                    if (existing == null) dao.insertEmailAccount(linked)
-                    else dao.updateEmailAccount(linked)
+                    CloudMutationGate.mutate(context) {
+                        if (existing == null) dao.insertEmailAccount(linked)
+                        else dao.updateEmailAccount(linked)
+                    }
                     address
                 }
                 mutableStatus.value = OutlookConnectionResult(
