@@ -16,3 +16,4 @@ jobs:
           node-version: "22"
       - run: node --check cloudflare/src/worker.mjs
       - run: node --test cloudflare/test/*.test.mjs
+      - run: python3 cloudflare/test/schema_test.py

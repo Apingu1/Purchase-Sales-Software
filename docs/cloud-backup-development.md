@@ -1,35 +1,28 @@
-# Cloud backup development — NOT a release
-Baseline feature/purchase-imei-scanner-integrated, commit 574bf7c28aa2f8e44379b5267bb40c68c548b233.
+# Cloud backup & multiple businesses — development branch
+Baseline feature/purchase-imei-scanner-integrated (574bf7c28aa2f8e44379b5267bb40c68c548b233). Do not distribute to production phones yet.
 
-## Agreed design
-One Firebase user may own several locally isolated businesses; shared customer and connected mailbox library, separate business details, accounting periods, transactions, invoice numbering, documents, Dropbox settings. One account-level versioned manifest covers all businesses and shared data. R2 objects are content-addressed and scoped by Firebase UID. No Cloudflare secrets in APK.
-Existing databases must upgrade in place with preserved signing identity and no destructive migration. Both local and remote populated requires explicit conflict handling. New devices restore before claiming write authority. Offline writes remain pending until confirmed.
-Exclude Dropbox access/refresh credentials, mailbox tokens and passwords from backup. Preserve invoice-number tombstones. Safe relative paths, restore path rebasing, file hash verification and consistent SQLite snapshots are mandatory. Do not copy a live WAL database directly.
-The public signing-key exposure needs an approved transition before production cloud use.
+## Implementation
+- Original package and signing identity retained for upgrade compatibility. The existing Room file is the first business and the shared customer/mailbox library. New businesses have independent Room files, invoice document directories, IMEI assignments, invoice numbering preferences, Dropbox settings and deletion queues. Business switching, creation and archive/unarchive are implemented.
+- Firebase email/password, registration, verification, reset and cached same-account sign-in. Explicit administrator-approved UID in D1. One account covers every business. Device ownership prevents other accounts from unlocking the existing local records.
+- Transaction-based SQLite copies with approved attachments, account catalog, IMEI and numbering settings. Exclude Dropbox tokens and email credentials; restored mailbox metadata is disconnected until re-authorized. GZIP SQLite copies and hashed chunks; upload only missing chunks. Worker authenticates Firebase tokens and scopes all access to UID.
+- Persistent queued backups after mutations with periodic fallback. No internet means local entry continues after initial setup. First migration uploads existing records before unlocking; clean-phone recovery validates hashes and rebases document paths before installing; conflicts block rather than overwrite. One active writing device with explicit takeover and revision check.
+- Backup history, manual backup export, status, last successful backup and manual backup now. Last ten snapshots plus most recent snapshot per day for 30 UTC days; orphan objects reclaimed after two days. Hard reservation cap 2 GB/account, max 2,000 files / 3,000 chunks per snapshot. Monitor storage as documents accumulate.
+- Cloud feature compile flag PURCHASE_SALES_CLOUD_DEV=true on feature-branch CI. APK is not released automatically on this branch.
 
-## Backend foundation
-Worker API and D1 migration are implemented for review. Android integration, migration, UI, retention/garbage collection and live integration tests are not release-ready.
-Create email/password user in Firebase, verify the email, approve the exact UID:
-```sql
-INSERT INTO cloud_accounts(uid) VALUES ('FIREBASE_UID_HERE');
-```
-Disable accounts with enabled=0. No automatic open registration.
-Endpoints:
-- GET /health
-- GET /v1/account
-- POST /v1/device/claim {deviceId,expectedRevision,takeover}
-- PUT /v1/objects/{sha256} (raw bytes, Content-Length, max 8 MiB)
-- GET /v1/objects/{sha256}
-- GET /v1/backups/latest
-- GET /v1/backups (last 40 entries)
-- GET /v1/backups/{revision}
-- POST /v1/backups {backupId,expectedRevision,manifest:{format:1,files:[{path,bytes,sha256,chunks:[{sha256,bytes}]}]}}
-Authenticated endpoints use Bearer Firebase ID token; writes include X-Device-ID and X-Device-Epoch except claim. Publication uses conditional revision/device checks. Backup versions immutable. Reservation cap 2 GB/account includes incomplete uploads. No automatic purge yet. Do not upload production records until retention and quota management are complete.
+## Required validation and release gates
+A successful JVM build is not an end-to-end recovery test. Validate on disposable test phones/emulators before using actual records: existing v10 upgrade, same-signature installation, multiple businesses, shared email/customers, invoice and IMEI accuracy, offline mutations, cloud upload, full fresh-device recovery, corruption and interruption, two accounts cannot read each other's data, stale device cannot publish. Verify backup and restore against a real test Cloudflare environment. Manual in-place restore of historical versions or a single business is not implemented; no automatic overwrite of live records. Manual export ZIP is a recovery artifact, not an import feature yet.
+Signing key currently exists in public repository; treat it as exposed and plan approved signing-key transition before production cloud use. Never uninstall existing app or change signing identity until data is independently preserved and migration tested.
 
-## Deployment (owner only; not yet deployed)
-Keep bucket private. Test in an isolated environment. From cloudflare/ using Wrangler and scoped credentials:
+## Cloudflare deployment — not performed by this branch
+The configuration points to the supplied Worker, D1 database and private R2 bucket. Confirm bucket public access disabled and Firebase email/password enabled. Use an isolated test environment before production data; D1 schema is initial and must not replace unrelated tables.
+Using Wrangler from cloudflare/ with a scoped account token (Workers Scripts Edit, D1 Edit for remote migrations; additional binding permissions only if required):
 ```sh
 npx wrangler d1 migrations apply purchase-sales-accounts --remote
 npx wrangler deploy
 ```
-Use restricted deployment token via GitHub Actions Secrets. Never commit it. Verify account isolation, signature rejection, simultaneous claims, interrupted uploads, restore integrity before release.
+Store deployment token only in GitHub Actions Secrets or local secure environment, never in GitHub code or chat. No R2 API key needed. Verify /health and API integration after deployment.
+Create Firebase email/password users, verify email, then approve exact UID in D1:
+```sql
+INSERT INTO cloud_accounts(uid) VALUES ('FIREBASE_UID_HERE');
+```
+Disable accounts with enabled=0. No open automatic provisioning. Firebase public configuration is embedded in Android; it is not a private service account key. Restrict and monitor Firebase project as appropriate.

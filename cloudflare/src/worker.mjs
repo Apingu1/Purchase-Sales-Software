@@ -44,7 +44,9 @@ async function handle(req,env){
   if(!Array.isArray(b.hashes)||b.hashes.length>90||!b.hashes.every(isHash))fail(400,"Invalid hashes");
   const hashes=[...new Set(b.hashes)];if(!hashes.length)return json({missing:[]});
   const rows=await db.prepare("SELECT sha256 FROM cloud_objects WHERE uid=? AND ready=1 AND sha256 IN ("+hashes.map(()=>"?").join(",")+")").bind(uid,...hashes).all();
-  const ready=new Set(rows.results.map(o=>o.sha256));return json({missing:hashes.filter(h=>!ready.has(h))});
+  const ready=new Set(rows.results.map(o=>o.sha256));
+  await db.prepare("UPDATE cloud_objects SET last_used=CURRENT_TIMESTAMP WHERE uid=? AND ready=1 AND sha256 IN ("+hashes.map(()=>"?").join(",")+")").bind(uid,...hashes).run();
+  return json({missing:hashes.filter(h=>!ready.has(h))});
  }
  const objectMatch=/^\/v1\/objects\/([0-9a-f]{64})$/.exec(path);
  if(objectMatch){
@@ -62,11 +64,14 @@ async function handle(req,env){
    await db.prepare(`INSERT OR IGNORE INTO cloud_objects(uid,sha256,bytes) SELECT uid,?,? FROM cloud_accounts WHERE uid=? AND enabled=1 AND active_device=? AND device_epoch=? AND (SELECT COALESCE(SUM(bytes),0) FROM cloud_objects WHERE uid=?)+?<=quota_bytes`).bind(hash,size,uid,device,epoch,uid,size).run();
    const row=await db.prepare("SELECT bytes,ready FROM cloud_objects WHERE uid=? AND sha256=?").bind(uid,hash).first();
    if(!row)fail(409,"Storage quota exceeded or device changed");if(row.bytes!==size)fail(409,"Object length conflicts");
+   if(row.ready===2)fail(503,"Object reclamation in progress; retry");
+   const lease=await db.prepare("UPDATE cloud_objects SET last_used=CURRENT_TIMESTAMP WHERE uid=? AND sha256=? AND ready<>2").bind(uid,hash).run();
+   if(changes(lease)!==1)fail(503,"Object reclamation in progress; retry");
    if(row.ready===1){const head=await env.BACKUPS.head(key);if(head?.size===size)return json({sha256:hash,bytes:size,alreadyPresent:true});}
    let written;
    try{written=await env.BACKUPS.put(key,req.body,{sha256:hash,httpMetadata:{contentType:"application/octet-stream"}});}catch{fail(400,"Object upload failed checksum or storage validation");}
    if(!written||written.size!==size)fail(400,"Object length mismatch");
-   await db.prepare("UPDATE cloud_objects SET ready=1 WHERE uid=? AND sha256=? AND bytes=?").bind(uid,hash,size).run();
+   await db.prepare("UPDATE cloud_objects SET ready=1,last_used=CURRENT_TIMESTAMP WHERE uid=? AND sha256=? AND bytes=? AND ready<>2").bind(uid,hash,size).run();
    return json({sha256:hash,bytes:size},201);
   }
  }
@@ -104,4 +109,21 @@ async function handle(req,env){
  }
  fail(404,"Not found");
 }
-export default {async fetch(req,env){try{return await handle(req,env);}catch(e){if(e instanceof HttpError)return json({error:e.message},e.status);console.error("Backup API failure",e?.name);return json({error:"Backup service unavailable"},503);}}};
+// Mark first, delete R2 next, then release reservation. If interrupted, the next run resumes.
+// A marked object cannot be uploaded or used by a new published backup.
+async function reclaim(env){
+ const db=env.DB;
+ await db.prepare(`UPDATE cloud_objects SET ready=2 WHERE rowid IN (
+   SELECT o.rowid FROM cloud_objects o WHERE o.ready<>2 AND o.last_used < datetime('now','-2 days')
+    AND NOT EXISTS(SELECT 1 FROM cloud_backup_objects r WHERE r.uid=o.uid AND r.sha256=o.sha256)
+   ORDER BY o.last_used LIMIT 40)`).run();
+ const rows=(await db.prepare("SELECT uid,sha256 FROM cloud_objects WHERE ready=2 LIMIT 40").all()).results;
+ if(!rows.length)return;
+ await env.BACKUPS.delete(rows.map(r=>keyFor(r.uid,r.sha256)));
+ await db.prepare("DELETE FROM cloud_objects WHERE ready=2 AND ("+
+   rows.map(()=>"(uid=? AND sha256=?)").join(" OR ")+")").bind(...rows.flatMap(r=>[r.uid,r.sha256])).run();
+}
+export default {
+ async fetch(req,env){try{return await handle(req,env);}catch(e){if(e instanceof HttpError)return json({error:e.message},e.status);console.error("Backup API failure",e?.name);return json({error:"Backup service unavailable"},503);}},
+ async scheduled(_event,env,ctx){ctx.waitUntil(reclaim(env));}
+};
