@@ -12,9 +12,17 @@ async function bodyJson(req,max=MAX_MANIFEST_BYTES){
  const bytes=new Uint8Array(n);let pos=0;for(const p of parts){bytes.set(p,pos);pos+=p.length;}
  try{return JSON.parse(new TextDecoder().decode(bytes));}catch{fail(400,"Invalid JSON");}
 }
-async function account(db,uid){
- const a=await db.prepare("SELECT * FROM cloud_accounts WHERE uid=? AND enabled=1").bind(uid).first();
- if(!a)fail(403,"Account not approved");return a;
+async function account(db,uid,provision=false){
+ // Called only after the signed, email-verified Firebase token is validated.
+ // No email, UID, quota or device information is accepted from the request body.
+ let a=await db.prepare("SELECT * FROM cloud_accounts WHERE uid=?").bind(uid).first();
+ if(!a&&provision){
+  await db.prepare("INSERT INTO cloud_accounts(uid) VALUES(?) ON CONFLICT(uid) DO NOTHING").bind(uid).run();
+  a=await db.prepare("SELECT * FROM cloud_accounts WHERE uid=?").bind(uid).first();
+ }
+ if(!a)fail(403,"Set up your account first");
+ if(a.enabled!==1)fail(403,"Account access disabled");
+ return a;
 }
 async function latest(db,uid){
  return db.prepare("SELECT revision,backup_id,manifest,created_at FROM cloud_backups WHERE uid=? ORDER BY revision DESC LIMIT 1").bind(uid).first();
@@ -28,7 +36,7 @@ async function handle(req,env){
  const path=new URL(req.url).pathname,method=req.method;
  if(path==="/health"&&method==="GET")return json({ok:true,service:"purchase-sales-backup",apiVersion:1});
  let user;try{user=await verifyToken(req.headers.get("Authorization"),env.FIREBASE_PROJECT_ID);}catch{fail(401,"Valid verified Firebase login required");}
- const uid=user.sub,db=env.DB,a=await account(db,uid);
+ const uid=user.sub,db=env.DB,a=await account(db,uid,path==="/v1/account"&&method==="GET");
  if(path==="/v1/account"&&method==="GET"){
   const last=await latest(db,uid);return json({revision:last?.revision||0,deviceEpoch:a.device_epoch,activeDevice:a.active_device,quotaBytes:a.quota_bytes});
  }

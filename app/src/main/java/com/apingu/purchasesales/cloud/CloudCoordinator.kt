@@ -55,6 +55,8 @@ class CloudState(context: Context) {
     }
 }
 
+class PhoneActivationRequired : Exception("Confirm that this phone should replace the previous backup device.")
+
 object CloudCoordinator {
     private val operation=Mutex()
     suspend fun bootstrap(app: PurchaseSalesApplication,allowTakeover: Boolean) = operation.withLock {
@@ -73,7 +75,6 @@ object CloudCoordinator {
         val deviceId=state.deviceId()
         val remoteActive=account.optString("activeDevice","").takeUnless { it=="null" }.orEmpty()
         val takeover=remoteActive.isNotBlank()&&remoteActive!=deviceId
-        require(!takeover||allowTakeover) { "Confirm that this phone should replace the previous backup device." }
         val journal=File(app.noBackupFilesDir,"cloud-restore-journal.json")
         val hasLocal=app.getDatabasePath("purchase-sales.db").exists()
         if(remoteRevision>0 && state.owner==user.uid && state.pendingId!=null && !journal.exists()){
@@ -84,7 +85,10 @@ object CloudCoordinator {
             }
         }
         if(remoteRevision>0){
-            require(!hasLocal||journal.exists()) { "Both this phone and the cloud contain records. Automatic overwrite is blocked. Keep both copies." }
+            require(!hasLocal||journal.exists()) { "Both this phone and your online account contain records. Neither copy has been overwritten. Keep both copies." }
+        }
+        if(takeover&&!allowTakeover)throw PhoneActivationRequired()
+        if(remoteRevision>0){
             val stage=File(app.noBackupFilesDir,"cloud-restore-"+sha256(user.uid.toByteArray()).take(16)+"-"+remoteRevision)
             val ready=File(stage,"download-verified")
             if(!ready.exists()){

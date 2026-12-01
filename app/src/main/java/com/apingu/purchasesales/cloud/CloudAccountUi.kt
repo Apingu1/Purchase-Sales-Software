@@ -34,6 +34,9 @@ fun CloudAccountGate(app: PurchaseSalesApplication,content: @Composable () -> Un
     var unlocked by remember { mutableStateOf(state.ready&&state.owner==auth.currentUser?.uid) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
+    var verified by remember { mutableStateOf(auth.currentUser?.isEmailVerified==true) }
+    var activationRequired by remember { mutableStateOf(false) }
+    var confirmActivation by remember { mutableStateOf(false) }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     val scope=rememberCoroutineScope()
@@ -46,15 +49,23 @@ fun CloudAccountGate(app: PurchaseSalesApplication,content: @Composable () -> Un
         onDispose { auth.removeAuthStateListener(listener) }
     }
     suspend fun initialize(takeover:Boolean){
-        busy=true;message=""
+        busy=true;message="";activationRequired=false
         try {
+            val current=requireNotNull(auth.currentUser)
+            current.reload().await()
+            verified=current.isEmailVerified
+            if(!verified){
+                message="Check your inbox and verify your email address, then continue."
+                return
+            }
             CloudCoordinator.bootstrap(app,takeover)
             unlocked=state.ready&&state.owner==auth.currentUser?.uid
-        }catch(e:Exception){message=e.message ?: "Setup could not complete. Local records remain unchanged."}
+        }catch(e:PhoneActivationRequired){activationRequired=true}
+        catch(e:Exception){message=e.message ?: "Setup could not complete. Local records remain unchanged."}
         finally{busy=false}
     }
-    LaunchedEffect(user?.uid){
-        if(user!=null&&!unlocked)initialize(false)
+    LaunchedEffect(Unit){
+        if(auth.currentUser!=null&&!unlocked)initialize(false)
     }
     LaunchedEffect(unlocked){
         if(unlocked){CloudBackupWorker.periodic(app);CloudBackupWorker.now(app)}
@@ -81,35 +92,47 @@ fun CloudAccountGate(app: PurchaseSalesApplication,content: @Composable () -> Un
                     OutlinedTextField(password,{password=it},label={Text("Password")},singleLine=true,
                         visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth(),enabled=!busy)
                     Button(enabled=!busy&&email.isNotBlank()&&password.isNotBlank(),modifier=Modifier.fillMaxWidth(),onClick={
-                        task { auth.signInWithEmailAndPassword(email.trim(),password).await();password="" }
+                        task { auth.signInWithEmailAndPassword(email.trim(),password).await();password="";initialize(false) }
                     }){Text("Sign in")}
                     OutlinedButton(enabled=!busy&&email.isNotBlank()&&password.length>=6&&state.owner==null,modifier=Modifier.fillMaxWidth(),onClick={
                         task {
                             val newUser=auth.createUserWithEmailAndPassword(email.trim(),password).await().user
                             password=""
+                            verified=false;activationRequired=false
                             requireNotNull(newUser).sendEmailVerification().await()
-                            message="Verification email sent. Verify your address and request account approval."
+                            message="Verification email sent. Open the link in your inbox, then continue."
                         }
-                    }){Text("Register")}
+                    }){Text("Create account")}
                     TextButton(enabled=!busy&&email.isNotBlank(),onClick={
                         task {auth.sendPasswordResetEmail(email.trim()).await();message="If registered, check your email for reset instructions."}
                     }){Text("Forgot password?")}
                 }else{
                     Text(user?.email.orEmpty())
-                    Text("Setup checks for an existing cloud backup before touching local records.")
-                    Button(enabled=!busy,modifier=Modifier.fillMaxWidth(),onClick={scope.launch{initialize(false)}}){Text("Retry setup")}
-                    OutlinedButton(enabled=!busy,modifier=Modifier.fillMaxWidth(),onClick={scope.launch{initialize(true)}}){
-                        Text("Restore and activate this phone")
+                    if(!verified){
+                        Text("Verify your email address to finish creating your account.")
+                        Button(enabled=!busy,modifier=Modifier.fillMaxWidth(),onClick={scope.launch{initialize(false)}}){Text("I've verified my email")}
+                        TextButton(enabled=!busy,onClick={task{requireNotNull(auth.currentUser).sendEmailVerification().await();message="Check your email for a verification link."}}){Text("Resend verification email")}
+                    }else if(activationRequired){
+                        Text("Your account is currently linked to another phone. Continue only if you want this phone to replace it.")
+                        Button(enabled=!busy,modifier=Modifier.fillMaxWidth(),onClick={confirmActivation=true}){Text("Use this phone")}
+                    }else{
+                        Text("We're setting up your account and checking for existing records. Your local data will be kept.")
+                        Button(enabled=!busy,modifier=Modifier.fillMaxWidth(),onClick={scope.launch{initialize(false)}}){Text("Continue")}
                     }
-                    Text("Activating this phone replaces the previous backup device. Different existing local records will never be overwritten automatically.")
-                    TextButton(enabled=!busy,onClick={task{requireNotNull(auth.currentUser).sendEmailVerification().await();message="Check your email for a verification link."}}){Text("Send verification email")}
-                    TextButton(enabled=!busy,onClick={auth.signOut();message=""}){Text("Sign out")}
+                    TextButton(enabled=!busy,onClick={auth.signOut();message="";verified=false;activationRequired=false}){Text("Sign out")}
                 }
-                if(busy){LinearProgressIndicator(Modifier.fillMaxWidth());Text("Checking account or transferring backup…")}
+                if(busy){LinearProgressIndicator(Modifier.fillMaxWidth());Text("Setting up your account…")}
                 if(message.isNotBlank())Text(message,color=MaterialTheme.colorScheme.error)
             }
         }
     }
+    if(confirmActivation)AlertDialog(
+        onDismissRequest={confirmActivation=false},
+        title={Text("Use this phone?")},
+        text={Text("This phone will replace your previous backup device. Existing different records will not be overwritten.")},
+        confirmButton={TextButton(onClick={confirmActivation=false;scope.launch{initialize(true)}}){Text("Continue")}},
+        dismissButton={TextButton(onClick={confirmActivation=false}){Text("Cancel")}}
+    )
 }
 
 @Composable

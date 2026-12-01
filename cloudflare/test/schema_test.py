@@ -37,6 +37,17 @@ class BackupSchemaTests(unittest.TestCase):
         self.assertEqual(self.db.execute(query,(2,"stale-device-backup",self.m,"alice","old-device",1,"alice",1)).fetchall(),[])
         self.assertEqual(self.db.execute(query,(2,"current-device-backup",self.m,"alice","new-device",2,"alice",1)).fetchall(),[(2,"current-device-backup")])
         self.assertEqual(self.db.execute("SELECT revision FROM cloud_backups ORDER BY revision").fetchall(),[(1,),(2,)])
+    def test_self_provision_is_idempotent_and_preserves_existing_state(self):
+        provision="INSERT INTO cloud_accounts(uid) VALUES(?) ON CONFLICT(uid) DO NOTHING"
+        self.db.execute(provision,("new-user",))
+        self.assertEqual(self.db.execute("SELECT enabled,active_device,device_epoch,quota_bytes FROM cloud_accounts WHERE uid='new-user'").fetchone(),(1,None,0,2000000000))
+        self.db.execute("UPDATE cloud_accounts SET active_device='existing-phone',device_epoch=7,enabled=0 WHERE uid='new-user'")
+        self.db.execute(provision,("new-user",))
+        self.assertEqual(self.db.execute("SELECT enabled,active_device,device_epoch FROM cloud_accounts WHERE uid='new-user'").fetchone(),(0,"existing-phone",7))
+        self.object("alice")
+        self.assertEqual(self.publish("alice",1),1)
+        self.db.execute(provision,("alice",))
+        self.assertEqual(self.db.execute("SELECT revision FROM cloud_backups WHERE uid='alice'").fetchone(),(1,))
     def test_cross_account_and_missing_objects(self):
         self.object("alice")
         self.assertEqual(self.publish("alice",1),1)
