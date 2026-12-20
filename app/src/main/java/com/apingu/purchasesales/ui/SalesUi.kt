@@ -27,6 +27,7 @@ import com.apingu.purchasesales.util.*
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SalesScreen(vm: AppViewModel, nav: NavHostController) {
+    val shareContext = LocalContext.current
     val allSales by vm.sales.collectAsStateWithLifecycle()
     val allCreditNotes by vm.creditNotes.collectAsStateWithLifecycle()
     val period by vm.selectedAccountingPeriod.collectAsStateWithLifecycle()
@@ -112,6 +113,11 @@ fun SalesScreen(vm: AppViewModel, nav: NavHostController) {
                                             }
                                         }, contentPadding = PaddingValues(horizontal = 8.dp)) {
                                             Icon(Icons.Default.Visibility, null, Modifier.size(18.dp)); Text(" Preview")
+                                        }
+                                        TextButton({
+                                            vm.shareSaleInvoice(sale.id) { intent -> shareContext.startActivity(intent) }
+                                        }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                                            Icon(Icons.Default.Share, null, Modifier.size(18.dp)); Text(" Share")
                                         }
                                         Box {
                                             IconButton({ actionsOpen = true }) { Icon(Icons.Default.MoreVert, "Invoice actions") }
@@ -759,3 +765,4 @@ private fun CustomerReturnDialog(
         dismissButton = { TextButton(onDismiss) { Text("Cancel") } }
     )
 }
+

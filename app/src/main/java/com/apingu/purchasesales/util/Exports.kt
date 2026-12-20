@@ -152,12 +152,18 @@ object InvoicePdf {
         canvas.drawLine(40f, y, 555f, y, paint); y += 20f
 
         lines.forEachIndexed { index, line ->
-            if (y > 690f) y = newPage()
+            val itemLines = invoiceItemLines(line.item, bold = false)
+            if (y + (itemLines.size - 1) * 12f > 690f) y = newPage()
             val unitNet = breakdownFromGross(line.unitGrossPence, sale.vatType).netPence
-            text(line.item.take(48), 40f, y, 9f)
+            text(itemLines.first(), 40f, y, 9f)
             text(line.quantity.toString(), 338f, y, 9f)
             text(formatMoney(unitNet), 385f, y, 9f)
             text(formatMoney(line.lineNetPence), 490f, y, 9f)
+            itemLines.drop(1).forEach { itemLine ->
+                y += 12f
+                if (y > 680f) y = newPage()
+                text(itemLine, 40f, y, 9f)
+            }
             y += 13f
             if (index < lines.lastIndex) {
                 canvas.drawLine(40f, y, 555f, y, paint)
@@ -461,3 +467,4 @@ object XlsxExport {
         }
     }
 }
+

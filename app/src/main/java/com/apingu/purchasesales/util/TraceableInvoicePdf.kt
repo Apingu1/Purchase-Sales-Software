@@ -107,20 +107,31 @@ object TraceableInvoicePdf {
 
         lines.forEachIndexed { index, line ->
             val noteLines = sourceNotes[line.id].orEmpty().let { if (it.isBlank()) emptyList() else wrap(it, 82) }
+            val itemLines = invoiceItemLines(line.item, bold = true)
+            val extraItemHeight = (itemLines.size - 1) * 12f
             val separatorHeight = if (index < lines.lastIndex) 14f else 0f
-            val requiredHeight = 22f + if (noteLines.isEmpty()) 0f else 18f + noteLines.size * 12f + separatorHeight
+            val requiredHeight = 22f + extraItemHeight + if (noteLines.isEmpty()) 0f else 18f + noteLines.size * 12f + separatorHeight
             if (y + requiredHeight > 700f) y = startNewPage()
 
             val unitNet = breakdownFromGross(line.unitGrossPence, sale.vatType).netPence
-            text(line.item.take(48), 40f, y, 9f, true)
+            text(itemLines.first(), 40f, y, 9f, true)
             text(line.quantity.toString(), 338f, y, 9f)
             text(formatMoney(unitNet), 385f, y, 9f)
             text(formatMoney(line.lineNetPence), 490f, y, 9f)
+            itemLines.drop(1).forEach { itemLine ->
+                y += 12f
+                if (y > 680f) y = startNewPage()
+                text(itemLine, 40f, y, 9f, true)
+            }
             y += 18f
 
             if (noteLines.isNotEmpty()) {
+                if (y > 680f) y = startNewPage()
                 text("Item details / IMEI / serial:", 48f, y, 8f, true); y += 12f
-                noteLines.forEach { noteLine -> text(noteLine.take(92), 58f, y, 8f); y += 12f }
+                noteLines.forEach { noteLine ->
+                    if (y > 680f) y = startNewPage()
+                    text(noteLine.take(92), 58f, y, 8f); y += 12f
+                }
             }
 
             if (index < lines.lastIndex) {
@@ -150,8 +161,18 @@ object TraceableInvoicePdf {
         if (business.invoiceFooter.isNotBlank()) text(business.invoiceFooter.take(95), 40f, 810f, 7f)
 
         doc.finishPage(page)
-        file.outputStream().use { doc.writeTo(it) }
-        doc.close()
+        val atomic = android.util.AtomicFile(file)
+        val output = atomic.startWrite()
+        try {
+            doc.writeTo(output)
+            atomic.finishWrite(output)
+        } catch (error: Throwable) {
+            atomic.failWrite(output)
+            throw error
+        } finally {
+            doc.close()
+        }
         return file.absolutePath
     }
 }
+

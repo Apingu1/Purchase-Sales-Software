@@ -463,34 +463,54 @@ class AppViewModel(app: Application, private val repo: AppRepository, private va
         lineIds.forEach { ImeiAssignmentStore.clear(context, it) }
     }
 
-    /** Prepare the existing sales PDF for an in-app preview; recreate it if it was removed.
-     *  No document picker or external file export is involved.
-     */
+    // Old PDFs were cached with names truncated to 48 characters. Refresh only affected
+    // invoices on explicit access; leave other already-issued PDFs untouched.
+    private val invoicePdfVersions get() = context.getSharedPreferences("purchase_sales_business_settings", Context.MODE_PRIVATE)
+
+    private suspend fun existingSaleInvoice(saleId: Long): File? {
+        val sale = dao.getSale(saleId) ?: error("Sales invoice not found")
+        val file = sale.pdfPath?.let(::File)?.takeIf { it.isFile } ?: return null
+        val versionKey = "wrapped_sales_pdf_v1_$saleId"
+        if (invoicePdfVersions.getLong(versionKey, -1L) == file.lastModified()) return file
+        val needsWrap = dao.getSaleLinesForSale(saleId).any {
+            it.item.length > 48 || invoiceItemLines(it.item, bold = true).size > 1
+        }
+        return if (needsWrap) null else file
+    }
+
+    // Call while holding the mutation gate if a cached PDF needs to be replaced.
+    private suspend fun ensureSaleInvoice(saleId: Long): File {
+        existingSaleInvoice(saleId)?.let { return it }
+        refreshTraceableInvoice(saleId)
+        return requireNotNull(dao.getSale(saleId)?.pdfPath?.let(::File)?.takeIf { it.isFile }) {
+            "Sales invoice PDF is not available"
+        }
+    }
+
+    private suspend fun saleInvoiceForRead(saleId: Long): File =
+        existingSaleInvoice(saleId) ?: CloudMutationGate.mutate(context) { ensureSaleInvoice(saleId) }
+
     fun prepareSaleInvoicePreview(saleId: Long, onReady: (String) -> Unit) {
         viewModelScope.launch {
-            runCatching {
-                var sale = dao.getSale(saleId) ?: error("Sales invoice not found")
-                var file = sale.pdfPath?.let(::File)
-                if (file == null || !file.isFile) {
-                    refreshTraceableInvoice(saleId)
-                    sale = dao.getSale(saleId) ?: error("Sales invoice not found")
-                    file = sale.pdfPath?.let(::File)
-                }
-                requireNotNull(file?.takeIf { it.isFile }) { "Sales invoice PDF is not available" }.absolutePath
-            }.onSuccess(onReady)
+            runCatching { onReady(saleInvoiceForRead(saleId).absolutePath) }
                 .onFailure { _message.value = it.message ?: "Unable to preview sales invoice" }
         }
     }
 
-    fun exportSaleInvoice(saleId: Long, uri: Uri) = action("Sales invoice downloaded") {
-        var sale = dao.getSale(saleId) ?: error("Sales invoice not found")
-        var source = sale.pdfPath?.let(::File)
-        if (source == null || !source.exists()) {
-            refreshTraceableInvoice(saleId)
-            sale = dao.getSale(saleId) ?: error("Sales invoice not found")
-            source = sale.pdfPath?.let(::File)
+    fun shareSaleInvoice(saleId: Long, launch: (android.content.Intent) -> Unit) {
+        viewModelScope.launch {
+            runCatching {
+                val source = saleInvoiceForRead(saleId)
+                val intent = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    salesInvoiceShareIntent(context.applicationContext, source)
+                }
+                launch(intent)
+            }.onFailure { _message.value = it.message ?: "Unable to share sales invoice" }
         }
-        val sourceFile = source?.takeIf { it.exists() } ?: error("Sales invoice PDF is not available")
+    }
+
+    fun exportSaleInvoice(saleId: Long, uri: Uri) = action("Sales invoice downloaded") {
+        val sourceFile = ensureSaleInvoice(saleId)
         context.contentResolver.openOutputStream(uri).use { out ->
             requireNotNull(out) { "Unable to open download location" }
             sourceFile.inputStream().use { it.copyTo(out) }
@@ -499,7 +519,7 @@ class AppViewModel(app: Application, private val repo: AppRepository, private va
 
     private suspend fun refreshTraceableInvoice(saleId: Long) {
         val sale = dao.getSale(saleId) ?: return
-        val customer = sharedDao.getCustomer(sale.customerId) ?: return
+        val customer = sharedDao.getCustomer(sale.customerId) ?: error("Customer not found")
         val business = dao.getBusiness() ?: BusinessEntity()
         val lines = dao.getSaleLinesForSale(saleId)
         val lineIds = lines.map { it.id }.toSet()
@@ -524,6 +544,7 @@ class AppViewModel(app: Application, private val repo: AppRepository, private va
         val sourceNotes = legacyNotes + preciseNotes
         val pdfPath = TraceableInvoicePdf.create(context, business, customer, sale, lines, sourceNotes)
         dao.updateSale(sale.copy(pdfPath = pdfPath, updatedAtMillis = System.currentTimeMillis()))
+        invoicePdfVersions.edit().putLong("wrapped_sales_pdf_v1_$saleId", File(pdfPath).lastModified()).apply()
     }
 
     fun saveCreditNote(value: CreditNoteDraft, onSuccess: () -> Unit = {}) =
@@ -640,3 +661,4 @@ class AppViewModel(app: Application, private val repo: AppRepository, private va
         }
     }
 }
+

@@ -19,6 +19,15 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.PurchaseSales">
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.invoice-share"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/invoice_share_paths" />
+        </provider>
         <!-- Direct Microsoft OAuth return. This activity verifies OAuth state and
              PKCE before handing an authorization code to the token endpoint. -->
         <activity
@@ -48,3 +57,4 @@
         </activity>
     </application>
 </manifest>
+
