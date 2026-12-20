@@ -29,7 +29,7 @@ class InvoiceItemWrappingTest {
 
     @Test fun usesMeasuredWidthRatherThanCharacterCount() {
         val lines = wrapInvoiceItem("WWWW iiiiiiii", 8f) { text ->
-            text.sumOf { if (it == 'W') 2 else 1 }.toFloat()
+            text.fold(0f) { width, char -> width + if (char == 'W') 2f else 1f }
         }
         assertEquals(listOf("WWWW", "iiiiiiii"), lines)
     }
